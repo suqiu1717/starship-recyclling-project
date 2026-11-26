@@ -1,0 +1,181 @@
+run @ T+244387038.9 s, vessel mass 276488.22 t
+ModuleSEPEngineSwitch count = 1
+module part = SEP.26.BOOSTER.CLUSTER
+  field: mode
+  field: 燃料流向
+  field: 推力限制
+  field: 特征比冲
+  field: 状态
+  field: 节流阀
+  field: 推力限制
+  action: 启动引擎  HASACTION=True
+  action: 关闭引擎  HASACTION=True
+  action: 开关引擎  HASACTION=True
+  action: next engine mode  HASACTION=True
+  action: previous engine mode  HASACTION=True
+  action: 点击切换独立节流阀  HASACTION=True
+  event: next engine mode  HASEVENT=True
+  event: previous engine mode  HASEVENT=True
+  event: 启动引擎  HASEVENT=True
+HASFIELD 'currentEngineDisplay' = False
+HASFIELD 'Mode' = True
+HASFIELD 'selectedIndex' = False
+HASACTION 'Next Engine Mode' = True   HASEVENT = True
+HASACTION 'NextEngineModeAction' = False   HASEVENT = False
+HASACTION '#LOC_SEP_NextEngineMode' = False   HASEVENT = False
+HASACTION 'Previous Engine Mode' = True   HASEVENT = True
+HASACTION 'PreviousEngineModeAction' = False   HASEVENT = False
+HASACTION '#LOC_SEP_PreviousEngineMode' = False   HASEVENT = False
+HASACTION 'NextEngineModeEvent' = False   HASEVENT = False
+HASACTION 'PreviousEngineModeEvent' = False   HASEVENT = False
+initial: display='Outer Twenty' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+cycling Next x6 ...
+  step via action 'Next Engine Mode'
+next 0: display='Middle Eight' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 1: display='Middle Two' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 2: display='Center Three' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 3: display='Outer Twenty' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 4: display='Middle Eight' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 5: display='Middle Two' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+forward steps completed: 6
+cycling Previous x6 ...
+  step via action 'Previous Engine Mode'
+prev 0: display='Middle Eight' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 1: display='Outer Twenty' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 2: display='Center Three' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 3: display='Middle Two' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 4: display='Middle Eight' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 5: display='Outer Twenty' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+cycle returned to the starting mode: display='Outer Twenty' index=n/a
+probe done
+run @ T+244387035.7 s, vessel mass 276488.22 t
+ModuleSEPEngineSwitch count = 1
+module part = SEP.26.BOOSTER.CLUSTER
+  field: mode
+  field: 燃料流向
+  field: 推力限制
+  field: 特征比冲
+  field: 状态
+  field: 节流阀
+  field: 推力限制
+  action: 启动引擎  HASACTION=True
+  action: 关闭引擎  HASACTION=True
+  action: 开关引擎  HASACTION=True
+  action: next engine mode  HASACTION=True
+  action: previous engine mode  HASACTION=True
+  action: 点击切换独立节流阀  HASACTION=True
+  event: next engine mode  HASEVENT=True
+  event: previous engine mode  HASEVENT=True
+  event: 启动引擎  HASEVENT=True
+HASFIELD 'currentEngineDisplay' = False
+HASFIELD 'Mode' = True
+HASFIELD 'selectedIndex' = False
+HASACTION 'Next Engine Mode' = True   HASEVENT = True
+HASACTION 'NextEngineModeAction' = False   HASEVENT = False
+HASACTION '#LOC_SEP_NextEngineMode' = False   HASEVENT = False
+HASACTION 'Previous Engine Mode' = True   HASEVENT = True
+HASACTION 'PreviousEngineModeAction' = False   HASEVENT = False
+HASACTION '#LOC_SEP_PreviousEngineMode' = False   HASEVENT = False
+HASACTION 'NextEngineModeEvent' = False   HASEVENT = False
+HASACTION 'PreviousEngineModeEvent' = False   HASEVENT = False
+initial: display='Outer Twenty' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+cycling Next x6 ...
+  step via action 'Next Engine Mode'
+next 0: display='Middle Eight' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 1: display='Middle Two' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 2: display='Center Three' index=n/a maxthrust=0 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 3: display='Outer Twenty' index=n/a maxthrust=20229 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=20229 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 4: display='Middle Eight' index=n/a maxthrust=7969 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=7969 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 5: display='Middle Two' index=n/a maxthrust=3065 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=3065 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+forward steps completed: 6
+cycling Previous x6 ...
+  step via action 'Previous Engine Mode'
+prev 0: display='Middle Eight' index=n/a maxthrust=7969 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=7969 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 1: display='Outer Twenty' index=n/a maxthrust=20229 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=20229 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 2: display='Center Three' index=n/a maxthrust=1839 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=1839 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 3: display='Middle Two' index=n/a maxthrust=3065 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=3065 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 4: display='Middle Eight' index=n/a maxthrust=7969 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=7969 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 5: display='Outer Twenty' index=n/a maxthrust=20229 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=20229 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+cycle returned to the starting mode: display='Outer Twenty' index=n/a
+probe done
+run @ T+244387054.4 s, vessel mass 276466.5 t
+ModuleSEPEngineSwitch count = 1
+module part = SEP.26.BOOSTER.CLUSTER
+  field: mode
+  field: 燃料流向
+  field: 达到燃料需求
+  field: 推力限制
+  field: 特征比冲
+  field: 状态
+  field: 节流阀
+  field: 推力限制
+  action: 启动引擎  HASACTION=True
+  action: 关闭引擎  HASACTION=True
+  action: 开关引擎  HASACTION=True
+  action: next engine mode  HASACTION=True
+  action: previous engine mode  HASACTION=True
+  action: 点击切换独立节流阀  HASACTION=True
+  event: next engine mode  HASEVENT=True
+  event: previous engine mode  HASEVENT=True
+  event: 关闭引擎  HASEVENT=True
+HASFIELD 'currentEngineDisplay' = False
+HASFIELD 'Mode' = True
+HASFIELD 'selectedIndex' = False
+HASACTION 'Next Engine Mode' = True   HASEVENT = True
+HASACTION 'NextEngineModeAction' = False   HASEVENT = False
+HASACTION '#LOC_SEP_NextEngineMode' = False   HASEVENT = False
+HASACTION 'Previous Engine Mode' = True   HASEVENT = True
+HASACTION 'PreviousEngineModeAction' = False   HASEVENT = False
+HASACTION '#LOC_SEP_PreviousEngineMode' = False   HASEVENT = False
+HASACTION 'NextEngineModeEvent' = False   HASEVENT = False
+HASACTION 'PreviousEngineModeEvent' = False   HASEVENT = False
+initial: display='Outer Twenty' index=n/a maxthrust=20229 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=0 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+cycling Next x6 ...
+  step via action 'Next Engine Mode'
+next 0: display='Middle Eight' index=n/a maxthrust=7969 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=7969 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 1: display='Middle Two' index=n/a maxthrust=3065 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=3065 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 2: display='Center Three' index=n/a maxthrust=1839 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=1839 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 3: display='Outer Twenty' index=n/a maxthrust=20229 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=20229 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 4: display='Middle Eight' index=n/a maxthrust=7969 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=7969 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Next Engine Mode'
+next 5: display='Middle Two' index=n/a maxthrust=3065 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=3065 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+forward steps completed: 6
+cycling Previous x6 ...
+  step via action 'Previous Engine Mode'
+prev 0: display='Middle Eight' index=n/a maxthrust=7969 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=7969 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 1: display='Outer Twenty' index=n/a maxthrust=20229 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=20229 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 2: display='Center Three' index=n/a maxthrust=1839 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=1839 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 3: display='Middle Two' index=n/a maxthrust=3065 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=3065 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 4: display='Middle Eight' index=n/a maxthrust=7969 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=7969 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+  step via action 'Previous Engine Mode'
+prev 5: display='Outer Twenty' index=n/a maxthrust=20229 [ thrust=0 possible=1 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=613 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=419.2 minthrottle=0 ign=False flameout=False] [ thrust=0 possible=1.2 minthrottle=0 ign=False flameout=False] [liftoff_boostback_entry_landing1_landing2_ thrust=20229 possible=20229 minthrottle=0 ign=True flameout=False] [ thrust=0 possible=286.6 minthrottle=0 ign=False flameout=False] 
+cycle returned to the starting mode: display='Outer Twenty' index=n/a
+probe done
