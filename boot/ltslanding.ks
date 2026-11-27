@@ -12,7 +12,7 @@ GLOBAL SHIP_LANDING_PARAMS IS LEXICON(
     "logPath", "0:/logs/ship_landing.log",
 
     // 点火触发高度（船底 AGL）
-    "ignitionAGL", 800,
+    "ignitionAGL", 600,
 
     // 发动机：三台带万向节的海平面 Raptor，全程用到 cutoff
     "engineTags", LIST("raptor1", "raptor2", "raptor3"),
@@ -32,12 +32,14 @@ GLOBAL SHIP_LANDING_PARAMS IS LEXICON(
     "flapAction", "Set to Landing angles",
     "flapAngle", 78,
     "flapABAngle", 20,
+    // FALSE：程序结束后保持 78°，不恢复原始状态
+    "flapRestoreOnExit", FALSE,
 
     // 动力翻转：第一台点亮即开始；油门 0.3 -> 0.6
     "flipDuration", 4,
     "flipTimeout", 8,
     "flipDoneMinHeight", 200,
-    "flipDoneAngle", 5,
+    "flipDoneAngle", 15,
     "flipThrottleStart", 0.3,
     "flipThrottleEnd", 0.6,
     "throttleSlewRate", 2.0,
@@ -55,13 +57,16 @@ GLOBAL SHIP_LANDING_PARAMS IS LEXICON(
     "touchdownSpeed", 1.5,
     "verticalKp", 0.05,
     "verticalKd", 0,
+    "holdDecelMin", 3.0,
+    "flareHeight", 5.0,
     "holdRampTime", 1.5,
-    "horizKp", 0.02,
-    "horizKd", 0.25,
-    "horizMaxAccel", 5.0,
-    "lateralFraction", 0.6,
-    "maxTilt", 25,
+    "horizKp", 0.05,
+    "horizKd", 0.35,
+    "horizMaxAccel", 8.0,
+    "lateralFraction", 0.75,
+    "maxTilt", 30,
     "cutoffAGL", 0.5,
+    "cutoffAfterTouchdown", TRUE,
     "cutoffThrottleTime", 0.3,
     "cutoffLeadTime", 0.5,
     "cutoffMaxSink", 3.0,

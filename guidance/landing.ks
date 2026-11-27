@@ -607,7 +607,9 @@ FUNCTION lts_abort {
     lts_log(params, "ABORT: " + reason).
     lts_safe_shutdown(engines).
     lts_unlock_controls().
-    lts_flap_restore().
+    IF params["flapRestoreOnExit"] {
+        lts_flap_restore().
+    }
     RETURN FALSE.
 }
 
@@ -846,9 +848,15 @@ FUNCTION lts_vertical_hold {
     LOCAL entryMaxDecel IS MAX(
         0, entryThrust / entryMass - entryGravity
     ).
-    LOCAL decelRef IS MAX(0, (
-        entrySpeed^2 - params["touchdownSpeed"]^2
-    ) / (2 * MAX(0.1, entryHeight))).
+    // 减速剖面：vRef = sqrt(vtd^2 + 2*decelRef*h)。
+    // 只用“刚好够用”的减速度会让下降过慢：HOLD 入口速度低、高度大时
+    // decelRef 很小，vRef 从一开就贴着 touchdownSpeed，后半段磨很久。
+    // 加一个下限，让速度保持到更接近地面再收敛。
+    LOCAL decelRef IS MAX(
+        params["holdDecelMin"],
+        (entrySpeed^2 - params["touchdownSpeed"]^2)
+            / (2 * MAX(0.1, entryHeight))
+    ).
     IF decelRef > 0.9 * entryMaxDecel {
         SET decelRef TO 0.9 * entryMaxDecel.
     }
@@ -900,21 +908,30 @@ FUNCTION lts_vertical_hold {
         ).
         LOCAL vDown IS MAX(0, -SHIP:VERTICALSPEED).
 
-        // cutoff：相对目标平面的高度，或剩余落地时间。
-        IF (heightNow <= params["cutoffAGL"])
-            AND (vDown <= params["cutoffMaxSink"]) {
-            BREAK.
-        }
-        IF (vDown > 0.01)
-            AND ((heightNow / vDown) <= params["cutoffLeadTime"]) {
-            BREAK.
-        }
-        IF (heightNow <= MAX(params["cutoffAGL"], 1))
-            AND (SHIP:VERTICALSPEED >= 0) {
-            BREAK.
-        }
+        // cutoff：默认等真正触地后再断油（发动机保持工作到接地）。
         IF SHIP:STATUS = "LANDED" OR SHIP:STATUS = "SPLASHED" {
             BREAK.
+        }
+        IF params["cutoffAfterTouchdown"] {
+            // STATUS 更新可能慢一拍：高度贴零且基本不再下沉也算触地。
+            IF (heightNow <= 0.05) AND (SHIP:VERTICALSPEED >= -0.05) {
+                BREAK.
+            }
+        } ELSE {
+            // 旧行为：按高度或剩余落地时间提前断油。
+            IF (heightNow <= params["cutoffAGL"])
+                AND (vDown <= params["cutoffMaxSink"]) {
+                BREAK.
+            }
+            IF (vDown > 0.01)
+                AND ((heightNow / vDown) <= params["cutoffLeadTime"]) {
+                BREAK.
+            }
+            // 弹起/离地兜底：几乎贴地且不再下沉。
+            IF (heightNow <= MAX(params["cutoffAGL"], 1))
+                AND (SHIP:VERTICALSPEED >= 0) {
+                BREAK.
+            }
         }
         IF NOT lts_all_ignited(engines) {
             SET abortReason TO "engine flameout in hold".
@@ -963,7 +980,14 @@ FUNCTION lts_vertical_hold {
         LOCAL aEast IS pidEast:UPDATE(TIME:SECONDS, -errorEast).
         LOCAL aHoriz IS aNorth * northAxis + aEast * eastAxis.
 
-        LOCAL verticalAccel IS decelRef + localGravity.
+        // 近地淡出减速前馈。vRef 剖面在地面附近已经收敛到 touchdownSpeed，
+        // 此时正确的前馈是悬停推力（g），不是 decelRef+g。否则前馈多给的推力
+        // 会把下降速度压到 0，表现为贴地悬停、然后被 cutoff 判成触地。
+        LOCAL flareFrac IS MAX(
+            0, MIN(1, heightNow / MAX(0.1, params["flareHeight"]))
+        ).
+        LOCAL decelFF IS decelRef * flareFrac.
+        LOCAL verticalAccel IS decelFF + localGravity.
         LOCAL maxAccelAvail IS thrustNow / shipMass.
         LOCAL lateralCap IS 0.
         IF maxAccelAvail > verticalAccel {
@@ -1083,7 +1107,16 @@ FUNCTION lts_cutoff {
     ).
     WAIT params["settleTime"].
     lts_unlock_controls().
-    lts_flap_restore().
+
+    // 默认不恢复翼面：程序结束后保持 78°。再补一次两对翼面，
+    // 确保翻转阶段因高度/超时提前退出而漏掉的 A/B 也到位。
+    IF params["flapRestoreOnExit"] {
+        lts_flap_restore().
+    } ELSE {
+        lts_flap_set_pair(params, params["flapTagsFirst"]).
+        lts_flap_set_pair(params, params["flapTagsSecond"]).
+    }
+
     lts_log(params, "landing complete").
     RETURN TRUE.
 }

@@ -137,3 +137,104 @@ C/D flaps set to 78 deg
 A/B flaps set; angle=19.7
 cutoff
 landing complete
+armed; ignitionAGL=800
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+armed; ignitionAGL=800
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+armed; ignitionAGL=800
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+armed; ignitionAGL=800
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=799.2
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.2
+ABORT: engine flameout in hold
+armed; ignitionAGL=800
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=799.6
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.1
+cutoff
+landing complete
+armed; ignitionAGL=600
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=599.6
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.2
+cutoff
+landing complete
+armed; ignitionAGL=600
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=599.2
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.2
+cutoff
+landing complete
+armed; ignitionAGL=600
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=599.9
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.1
+cutoff
+landing complete
+armed; ignitionAGL=600
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=599.6
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.2
+cutoff
+landing complete
+armed; ignitionAGL=600
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=599
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.2
+cutoff
+landing complete
+armed; ignitionAGL=600
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=599.7
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.2
+cutoff
+landing complete
+armed; ignitionAGL=600
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=599
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.1
+cutoff
+landing complete
+armed; ignitionAGL=600
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=599.9
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.2
+cutoff
+landing complete
+armed; ignitionAGL=600
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=599
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.2
+cutoff
+landing complete
+armed; ignitionAGL=600
+target: pad3 lat=28.5320770428696 lng=-80.6559205115201
+trigger; AGL=599.6
+first engine ignition confirmed
+C/D flaps set to 78 deg
+A/B flaps set; angle=19.2
+cutoff
+landing complete
