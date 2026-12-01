@@ -25,33 +25,31 @@ GLOBAL SHIP_LANDING_PARAMS IS LEXICON(
     "altitudeOffset", 0,
     "maxTargetAboveTerrain", 50,
 
-    // 翼面：A/B 前翼，C/D 后翼。点火后后翼到 78°；前翼在夹角 <20° 后到 78°。
+    // 翼面：A/B 前翼，C/D 后翼。点火后 C/D 到 78°；A/B 在翻转完成、
+    // 切 HOLD 时直接锁 78°（不再有 20° 门槛）。
     // SEP 动作设角度和 ignore 轴，但不会设 deploy；脚本另外补 Deploy。
     "flapTagsFirst", LIST("C", "D"),
     "flapTagsSecond", LIST("A", "B"),
     "flapAction", "Set to Landing angles",
     "flapAngle", 78,
-    "flapABAngle", 20,
     // FALSE：程序结束后保持 78°，不恢复原始状态
     "flapRestoreOnExit", FALSE,
 
-    // 动力翻转：第一台点亮即开始；油门 0.3 -> 0.6
-    "flipDuration", 4,
+    // 最快翻转：直接命令竖直目标，翻转阶段用 flipMaxStoppingTime；
+    // 油门按实测角度进度 0.3 -> 0.6。HOLD 用 maxStoppingTime。
     "flipTimeout", 8,
     "flipDoneMinHeight", 200,
-    "flipDoneAngle", 15,
+    // 离竖直 15° 切 HOLD/PD；同一点锁 A/B 到 78°。
+    "flipDoneAngle", 30,
+    // 仅用于点火前高度预算的翻转耗时估计（秒）；实际翻转由转向速率决定。
+    "flipBudgetTime", 2.0,
     "flipThrottleStart", 0.3,
     "flipThrottleEnd", 0.6,
     "throttleSlewRate", 2.0,
     "steeringTs", 2,
+    "flipMaxStoppingTime", 4,
     "maxStoppingTime", 15,
     "targetRoll", 0,
-
-    // 翻转末端过冲：时间表走完后按水平速度自适应倾斜，消水平速度
-    "overshootEnableSpeed", 0.3,
-    "overshootGain", 0.35,
-    "overshootMaxAngle", 25,
-    "overshootRampTime", 1.0,
 
     // 垂直速度 PD + 水平位置 PD
     "touchdownSpeed", 1.5,

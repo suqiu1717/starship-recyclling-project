@@ -8,11 +8,15 @@
 //     ground and the vessel is descending. There is deliberately no
 //     pre-ignition prediction hook in this version.
 //   - At the trigger, hold the belly-flop attitude, light the three tagged
-//     sea-level Raptors, then run a powered flip to vertical.
-//   - After ignition set C/D to 78 deg. When the thrust axis is within
-//     flapABAngle (20 deg) of vertical, set A/B to 78 deg and latch.
-//   - After the flip, a simple vertical-speed hold (constant-deceleration
-//     feed-forward + P) flies to cutoff. No lateral guidance.
+//     sea-level Raptors, then command UP directly and let the steering
+//     manager flip as fast as flipMaxStoppingTime allows (no time schedule).
+//     The flip ends at flipDoneAngle from vertical; HOLD restores the
+//     conservative maxStoppingTime.
+//   - After ignition set C/D to 78 deg. When the flip hands over to HOLD
+//     (angle <= flipDoneAngle, default 15 deg from vertical), set A/B to
+//     78 deg and latch.
+//   - After the flip, a vertical-speed hold (constant-deceleration
+//     feed-forward + PD) plus a horizontal position PD flies to cutoff.
 //
 // Units: metres, seconds, m/s, tonnes, degrees.
 
@@ -89,9 +93,9 @@ FUNCTION lts_configure_steering {
     SET STEERINGMANAGER:ROLLTS TO params["steeringTs"].
     SET STEERINGMANAGER:MAXSTOPPINGTIME TO params["maxStoppingTime"].
     SET STEERINGMANAGER:TORQUEEPSILONMAX TO 0.005.
-    SET STEERINGMANAGER:PITCHPID:KD TO 0.5.
-    SET STEERINGMANAGER:YAWPID:KD TO 0.5.
-    SET STEERINGMANAGER:ROLLPID:KD TO 0.5.
+    SET STEERINGMANAGER:PITCHPID:KD TO 0.4.
+    SET STEERINGMANAGER:YAWPID:KD TO 0.4.
+    SET STEERINGMANAGER:ROLLPID:KD TO 0.4.
 }
 
 FUNCTION lts_log {
@@ -607,6 +611,7 @@ FUNCTION lts_abort {
     lts_log(params, "ABORT: " + reason).
     lts_safe_shutdown(engines).
     lts_unlock_controls().
+    SET STEERINGMANAGER:MAXSTOPPINGTIME TO params["maxStoppingTime"].
     IF params["flapRestoreOnExit"] {
         lts_flap_restore().
     }
@@ -667,21 +672,15 @@ FUNCTION lts_flip {
         RETURN FALSE.
     }
 
-    // 翻转姿态控制：每拍直接算期望推力方向；翻转平面从当前平面
-    // 渐变到“竖直-消速”平面，角度单调扫过 0 后进入过冲。
-    LOCAL startThrustDir IS refFacing.
-    LOCAL startThrustHoriz IS VXCL(upAxis, startThrustDir).
-    IF startThrustHoriz:MAG < 0.000001 {
-        SET startThrustHoriz TO VXCL(upAxis, NORTH:FOREVECTOR).
-    }
-    SET startThrustHoriz TO startThrustHoriz:NORMALIZED.
+    // 最快翻转：不给时间表，每拍直接命令竖直方向；SteeringManager
+    // 用 flipMaxStoppingTime 允许的最快角速度转。
+    SET STEERINGMANAGER:MAXSTOPPINGTIME TO params["flipMaxStoppingTime"].
 
     LOCAL startTime IS TIME:SECONDS.
     LOCAL flipDone IS FALSE.
     LOCAL nextDisplay IS TIME:SECONDS.
     LOCAL bottomHeight IS lts_bottom_height(-upAxis).
     LOCAL nextBounds IS TIME:SECONDS.
-    LOCAL overshootAngle IS 0.
 
     UNTIL flipDone {
         IF NOT lts_any_ignited(engines) {
@@ -694,11 +693,6 @@ FUNCTION lts_flip {
                 + params["boundsUpdatePeriod"].
         }
         LOCAL elapsed IS TIME:SECONDS - startTime.
-        LOCAL frac IS MIN(
-            1,
-            elapsed / MAX(0.1, params["flipDuration"])
-        ).
-        LOCAL eased IS frac * frac * (3 - 2 * frac).
 
         LOCAL upNow IS UP:FOREVECTOR.
         LOCAL thrustNow IS lts_thrust_axis(engines).
@@ -707,88 +701,29 @@ FUNCTION lts_flip {
             SET angleNow TO VANG(thrustNow, upNow).
         }
 
-        LOCAL vHoriz IS VXCL(upNow, SHIP:VELOCITY:SURFACE).
-        LOCAL thrustHoriz IS VXCL(upNow, thrustNow).
-        IF thrustHoriz:MAG < 0.000001 {
-            SET thrustHoriz TO startThrustHoriz.
-        }
-        SET thrustHoriz TO thrustHoriz:NORMALIZED.
-
-        // 有水平速度时，翻转平面终点对准消速方向；速度太低则停在
-        // 起始水平方向，避免方向抖动。
-        LOCAL overDir IS startThrustHoriz.
-        IF vHoriz:MAG > params["overshootEnableSpeed"] {
-            SET overDir TO (-vHoriz):NORMALIZED.
-        }
-        LOCAL blendDir IS thrustHoriz * (1 - eased) + overDir * eased.
-        IF blendDir:MAG < 0.000001 { SET blendDir TO overDir. }
-        SET blendDir TO blendDir:NORMALIZED.
-
-        LOCAL flipAxis IS VCRS(upNow, blendDir).
-        IF flipAxis:MAG < 0.000001 {
-            SET flipAxis TO VCRS(upNow, NORTH:FOREVECTOR).
-        }
-        IF flipAxis:MAG < 0.000001 {
-            SET flipAxis TO NORTH:FOREVECTOR.
-        }
-        SET flipAxis TO flipAxis:NORMALIZED.
-
-        // 与竖直的夹角从 initialAngle 单调扫到 0；时间表走完后叠加
-        // 正过冲角，把推力轴朝 blendDir（-vHoriz 方向）倾斜消速。
-        LOCAL flipAngle IS initialAngle * (1 - eased).
-        SET overshootAngle TO 0.
-        IF elapsed >= params["flipDuration"] {
-            LOCAL overshootMax IS MIN(
-                params["overshootGain"] * vHoriz:MAG,
-                params["overshootMaxAngle"]
-            ).
-            IF overshootMax > 0.001 {
-                LOCAL rampFrac IS MIN(
-                    1,
-                    (elapsed - params["flipDuration"])
-                        / MAX(0.1, params["overshootRampTime"])
-                ).
-                LOCAL rampEased IS rampFrac * rampFrac
-                    * (3 - 2 * rampFrac).
-                SET overshootAngle TO overshootMax * rampEased.
-                SET flipAngle TO flipAngle + overshootAngle.
-            }
-        }
-
-        LOCAL targetDir IS ANGLEAXIS(flipAngle, flipAxis) * upNow.
+        // 直接命令竖直：从 refFacing 到 UP 的最小旋转，滚转沿用基准。
         SET LTS_STEER_TARGET TO lts_target_steering(
-            targetDir, info["TiS"], params["targetRoll"],
-            refFacing, refTop
+            upNow, info["TiS"], params["targetRoll"],
+            info["refFacing"], info["refTop"]
         ).
 
         LOCAL heightNow IS lts_bottom_agl(bottomHeight).
 
-        // 油门时间表 0.3 -> 0.6：同时受时间和实测角度门控。
+        // 油门只按实测角度进度推进；没有时间表。
         LOCAL angleProgress IS lts_clamp(
             1 - angleNow / MAX(1, initialAngle), 0, 1
         ).
         LOCAL angleEased IS angleProgress * angleProgress
             * (3 - 2 * angleProgress).
-        LOCAL throttleEased IS MIN(eased, angleEased).
         LOCAL desiredThrottle IS params["flipThrottleStart"]
             + (params["flipThrottleEnd"] - params["flipThrottleStart"])
-                * throttleEased.
+                * angleEased.
         lts_set_throttle(
             params,
             desiredThrottle,
             params["minThrottleCommand"],
             1
         ).
-
-        IF (angleNow < params["flapABAngle"]) AND (NOT LTS_AB_SET) {
-            IF lts_flap_set_pair(params, params["flapTagsSecond"]) {
-                SET LTS_AB_SET TO TRUE.
-                PRINT "Landing: A/B flaps set to 78 deg at "
-                    + ROUND(angleNow, 1) + " deg from vertical.".
-                lts_log(params, "A/B flaps set; angle="
-                    + ROUND(angleNow, 1)).
-            }
-        }
 
         // 正常完成：推力轴与竖直夹角小于 flipDoneAngle。
         IF angleNow <= params["flipDoneAngle"] {
@@ -803,10 +738,11 @@ FUNCTION lts_flip {
         }
 
         IF TIME:SECONDS >= nextDisplay {
+            LOCAL vHoriz IS VXCL(upNow, SHIP:VELOCITY:SURFACE).
+            LOCAL rateDeg IS SHIP:ANGULARVEL:MAG * 180 / CONSTANT:PI.
             PRINT "FLIP AGL=" + ROUND(heightNow, 1)
                 + " angle=" + ROUND(angleNow, 1)
-                + " target=" + ROUND(flipAngle, 1)
-                + " ov=" + ROUND(overshootAngle, 1)
+                + " rate=" + ROUND(rateDeg, 1)
                 + " hvel=" + ROUND(vHoriz:MAG, 1)
                 + " cmd=" + ROUND(LTS_THROTTLE_TARGET, 2)
                 + " act=" + ROUND(SHIP:CONTROL:MAINTHROTTLE, 2)
@@ -832,6 +768,9 @@ FUNCTION lts_vertical_hold {
     LOCAL abortReason IS "".
     LOCAL bottomHeight IS lts_bottom_height(-upAxis).
     LOCAL nextBounds IS TIME:SECONDS.
+
+    // 翻转阶段用较快的 flipMaxStoppingTime；HOLD 用回保守值。
+    SET STEERINGMANAGER:MAXSTOPPINGTIME TO params["maxStoppingTime"].
 
     // 目标位置每拍都要按当前天体旋转重新算；这里只取入口高度。
     LOCAL targetPosition IS targetContext["geo"]:ALTITUDEPOSITION(
@@ -1108,8 +1047,8 @@ FUNCTION lts_cutoff {
     WAIT params["settleTime"].
     lts_unlock_controls().
 
-    // 默认不恢复翼面：程序结束后保持 78°。再补一次两对翼面，
-    // 确保翻转阶段因高度/超时提前退出而漏掉的 A/B 也到位。
+    // 默认不恢复翼面：程序结束后保持 78°。A/B 在翻转完成时已锁 78°，
+    // 这里再补一次两对翼面兜底。
     IF params["flapRestoreOnExit"] {
         lts_flap_restore().
     } ELSE {
@@ -1138,10 +1077,10 @@ FUNCTION lts_print_budget {
     LOCAL dropIgnition IS vDown * ignitionLag
         + 0.5 * localGravity * ignitionLag^2.
     LOCAL vAfterIgnition IS vDown + localGravity * ignitionLag.
-    LOCAL dropFlip IS vAfterIgnition * params["flipDuration"]
-        + 0.5 * localGravity * params["flipDuration"]^2.
+    LOCAL dropFlip IS vAfterIgnition * params["flipBudgetTime"]
+        + 0.5 * localGravity * params["flipBudgetTime"]^2.
     LOCAL vAtVertical IS vAfterIgnition
-        + localGravity * params["flipDuration"].
+        + localGravity * params["flipBudgetTime"].
     LOCAL stopDist IS 0.
     IF netAccel > 0.1 {
         SET stopDist TO vAtVertical^2 / (2 * netAccel).
@@ -1330,8 +1269,8 @@ FUNCTION lts_landing {
     lts_log(params, "first engine ignition confirmed").
     PRINT "Landing: first engine lit; starting powered flip.".
 
-    // Ignition is confirmed: C/D to 78 deg. A/B stay untouched until the
-    // thrust axis is within 20 deg of vertical.
+    // Ignition is confirmed: C/D to 78 deg. A/B are locked at 78 deg when
+    // the flip hands over to HOLD (angle <= flipDoneAngle).
     IF lts_flap_set_pair(params, params["flapTagsFirst"]) {
         SET LTS_CD_SET TO TRUE.
         PRINT "Landing: C/D flaps set to 78 deg.".
@@ -1342,6 +1281,17 @@ FUNCTION lts_landing {
 
     IF NOT lts_flip(params, engines, info) {
         RETURN lts_abort(params, engines, "flip failed").
+    }
+
+    // 翻转完成/切 HOLD：A/B 直接锁 78°（不再等 20°）。
+    IF NOT LTS_AB_SET {
+        IF lts_flap_set_pair(params, params["flapTagsSecond"]) {
+            SET LTS_AB_SET TO TRUE.
+            PRINT "Landing: A/B flaps locked at 78 deg at flip done.".
+            lts_log(params, "A/B flaps locked at flip done").
+        } ELSE {
+            PRINT "Landing: A/B flap set failed; continuing.".
+        }
     }
 
     LOCAL holdResult IS lts_vertical_hold(

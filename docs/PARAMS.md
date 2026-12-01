@@ -20,7 +20,9 @@
 | 发动机 | `engineTags`、`engineMode*` | 标签、SEP 模式索引/数据 |
 | 阶段开关 | `enableBoostback`、`enableEntryBurn` | 跳过某段的调试开关 |
 | 制导增益 | `verticalKp/Kd`、`horizKp/Kd`、`maxTilt` | 闭环参数（PD） |
+| 翻转 | `flipDoneAngle`、`flipMaxStoppingTime`、`flipBudgetTime` | 最快翻转：直接命令竖直；翻转速率/完成角/预算估计 |
 | 预测 | `predictPeriod`、`maxAge`、`aeroTable` | 预测周期/有效性/数据源 |
+| 再入制导 | `guidancePeriod`、`handoverAGL`、`handoverMissMax`、`bankMax`、`alphaMach/alphaDeg` | 2 s 预测-校正、交接门禁、bank/AoA 包线 |
 | 安全 | `minTWR`、`maxAttitudeError`、`abortAltitude` | 中止门限 |
 
 ## boot 模板
@@ -76,8 +78,76 @@ RUNPATH("0:/main/executive.ks").
 - 数值范围检查要包含：质量/推力为正、`maxAge` 为正、门限高度在合理区间、
   增益不为负；失败信息带键名和当前值。
 
+## 再入制导参数（`guidance/reentry.ks`）
+
+`rnt_settings(params)` 会把传入 lexicon 与 `rnt_defaults()` 合并；缺键用默认。
+默认值：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `guidancePeriod` | 2 | 制导/预测周期（s） |
+| `guidanceDuty` | 2.0 | 下次预测至少等 `guidanceDuty×predictSeconds`，保证控制窗口 |
+| `predictBudget` | 0.85 | 超过这个耗时就不再追加 lateral/footprint 预测（s） |
+| `predictGround` | TRUE | TRUE=预测到地面撞击点；FALSE=预测到地面+handoverAGL |
+| `handoverAGL` | 600 | 交给 `guidance/landing.ks` 的高度（m AGL） |
+| `handoverMissMax` | 200 | 允许干净交接的最大预测 miss（m） |
+| `bankMin`/`bankMax` | 0 / 85 | bank 幅度包线（deg） |
+| `bankInitial` | 60 | 首次进入制导的 bank 幅度（deg） |
+| `bankRate` | 5 | 每个制导周期 bank 幅度最大变化（deg） |
+| `rangeGain` | 0.00002 | 还没有 secant 历史时的首周期增益（deg/m） |
+| `rangeTol` | 2000 | range 误差死区（m） |
+| `lateralDeadband` | 5000 | crossrange 死区（m），小于它不做 cross→bank 修正 |
+| `footprintEvery` | 10 | 每 N 个周期做一次可达 range 包线检查 |
+| `alphaMach` | `LIST(0,1,5,10,20,40)` | AoA 时间表的 Mach 节点 |
+| `alphaDeg` | `LIST(20,30,45,60,70,70)` | 对应名义 AoA（deg，腹部） |
+| `alphaBiasMax` | 8 | AoA 偏置限幅（deg） |
+| `alphaBiasRate` | 1 | 每周期 AoA 偏置最大变化（deg） |
+
+控制组（详见 `docs/CONTROL.md`）：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `controlPeriod` | 0.05 | 控制 tick（s） |
+| `cmdAoaRate` | 5 | applied AoA 目标的平滑速率（deg/s） |
+| `cmdBankRate` | 15 | applied bank 目标的平滑速率（deg/s） |
+| `ctlSlewDtMax` | 0.2 | 平滑用的最大 dt（s） |
+| `armDelay` | 2 | init 后等待多久开始控制（s） |
+| `armAGLMin` | 700 | 低于这个 AGL 拒绝接管 |
+| `aoaMin`/`aoaMax` | 0 / 80 | 应用 AoA 包线（deg） |
+| `steerBankAoaMin` | 80 | 当前 AoA 低于此值时 targetRoll=0、yaw 不偏；>= 才允许 bank |
+| `steerBankSign` | 1 | Euler roll → FAR bank 方向；hold 测试反向时改 -1 |
+| `crossBankGain` | -0.00005 | 横向 crossRange→bank 增益（deg/m，正 cross→负 bank） |
+| `maxControlFail` | 20 | 连续控制失败多少次后释放 |
+| `signCalibrated` | FALSE | **已停用**；LOCK STEERING 不需要直接 plant 符号，键保留兼容 |
+
+旧直接 PID/混控版本的键已停用，仅为旧探针兼容保留，控制路径不读：
+`pitchKp/Ki/Kd`、`yawKp/Ki/Kd`、`rollKp/Ki/Kd`、`pitchSign/yawSign/rollSign`、
+`pitchMin/Max`、`yawMin/Max`、`rollMin/Max`、`bankErrMax`、`rollErrSign`、
+`bankAoaMin`、`bankLiftMin`、`yawAoaMax`、`aosErrMax`、`wingPitchSign/
+wingYawSign/wingRollSign`、`useReactionWheels`、`wingParams`。
+
+注意：
+
+- 这些参数**还没有接进 boot**。当前由 `tools/tests/reentry_probe.ks`（只读）
+  和 `tools/tests/rcp.ks`（hold/flight）传入；接 boot 时把同名键
+  放进 boot lexicon 即可。
+- `alphaDeg` 是名义腹部 AoA；实际 `aoaCmd = 查表(Mach) + alphaBias`，
+  `alphaBias` 只在 bank 饱和时慢调。
+- 数千 km 纵向/数百 km 横向误差可能超出升力包线；`footprintEvery` 的
+  检查会把 `valid` 置 FALSE，但控制环不会因此释放（保持最后指令）。
+- `bankRate` 5°/2 s 是制导层的保守值。
+- LOCK STEERING 的符号由 kOS steering manager 处理；不再标定
+  `pitchSign/yawSign/rollSign`。只需用 `hold` 确认 `steerBankSign`。
+- `steerBankAoaMin` 用无符号几何 AoA（0–180°）；80° 附近会来回切换
+  roll 锁定，必要时后续加回差。
+- `targetRoll=0` 是相对当地水平的 wings level，不是相对速度矢量；与 FAR
+  bank 的角度定义不完全相同。
+
 ## 变更记录
 
 | 日期 | 变更 | 原因 |
 |---|---|---|
 | 2026-11-25 | 初版：参数归 boot，data 只放测量值 | 目录分类规划 |
+| 2026-11-29 | 加再入制导参数组（`rnt_defaults()`） | FAR + 3DOF 再入预测-校正 |
+| 2026-11-29 | 加控制组（符号/平滑/门禁） | 再入闭环姿态控制 |
+| 2026-12-01 | 控制组改为 LOCK STEERING（`steerBankAoaMin`/`steerBankSign`）；PID/直接符号键停用 | FAR bank 符号随姿态翻转，roll PID 未收敛；旧版归档 |
