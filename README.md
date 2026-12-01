@@ -153,14 +153,3 @@ RUNPATH("0:/tools/tests/rcp_release.ks").
 - `main/`、boostback、entry burn 尚未实现；`signCalibrated` 已停用。
 - `tools/tests/` 里保留了多个历史探针，当前入口只有 `rcp.ks`。
 
-## 仓库约定
-
-- 注释用中文，标识符/kOS 名称用 English。
-- 新脚本用短角色前缀（如 `rcp`），版本号写在脚本内的 build 标记里，
-  不要堆进文件名。
-- `logs/`、`.claude/`、编译产物 `.ksm` 不入库。
-- 修改 `guidance/reentry.ks` 后必须 `REBOOT.` kOS CPU。
-
-## 许可证
-
-尚未指定。正式发布前请补充 `LICENSE`。
