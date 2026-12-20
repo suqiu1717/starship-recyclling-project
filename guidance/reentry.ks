@@ -38,7 +38,7 @@ GLOBAL RNT_BUILD IS "".
 GLOBAL RNT_EAST IS V(0, 0, 0).
 GLOBAL RNT_EAST_TIME IS -100.
 GLOBAL RNT_LAST_BANK_CMD IS 60.
-SET RNT_BUILD TO "2026-12-01-b".
+SET RNT_BUILD TO "2026-12-20-l".
 
 FUNCTION rnt_defaults {
     RETURN LEXICON(
@@ -61,7 +61,28 @@ FUNCTION rnt_defaults {
         "alphaMach", LIST(0, 1, 5, 10, 20, 40),
         "alphaDeg", LIST(20, 30, 45, 60, 70, 70),
         "alphaBiasMax", 8,
+        // 负向 bias 限幅（负值）；v65 之后用于只提高高 Mach 正 AoA 上限，
+        // 不把中低 Mach 的负向权限一起放大。
+        "alphaBiasMin", -8,
         "alphaBiasRate", 1,
+        // +1：过冲降 AoA（当前 modelAoA 局部 test 的符号）；
+        // -1：过冲抬 AoA（旧符号，2026-12-20 v63 后做 A/B 用）。
+        "alphaBiasSign", 1,
+        // 低 Mach 保护：Mach < lowMachAoaMach 时 AoA 指令不低于
+        // lowMachAoaMin。v64 旧符号在 M≈1.7 把指令压到 ~20° 后姿态失稳；
+        // 先取 Mach<2.5、下限 40°，避免指令低于可实现 AoA。
+        "lowMachAoaMach", 2.5,
+        "lowMachAoaMin", 40,
+        // 通用阶段交接门限：handoverSpeed=0 关闭；非零时在速度低于该值、
+        // AGL 高于 handoverAGLMin、且在下沉时结束 entry。具体阶段交接由
+        // 调用方决定；handoverKeepControl=TRUE 时交接时不释放控制。
+        "handoverSpeed", 0,
+        "handoverAGLMin", 0,
+        "handoverKeepControl", FALSE,
+        // 预测器按 AoA 命令改气动；FALSE 回到旧版（aoaCmd 不进气动）。
+        "modelAoA", TRUE,
+        // SEP 舵面未进入 FAR AEROFORCE 的附加阻力系数（2026-12-20 v62 标定≈1.31）。
+        "sepDragFactor", 1.30,
         "pitchKp", 0.03,
         "pitchKi", 0.005,
         "pitchKd", 0.15,
@@ -77,6 +98,8 @@ FUNCTION rnt_defaults {
         "controlPeriod", 0.05,
         "armDelay", 2,
         "armAGLMin", 700,
+        // entry 从该 AGL 以下才开始响应；高于它时只等待，不初始化控制。
+        "entryStartAGL", 100000,
         "aoaMin", 0,
         "aoaMax", 80,
         // 以下为旧直接 PID 版的控制键，已停用；仅为旧探针兼容保留。
@@ -146,7 +169,16 @@ FUNCTION rnt_settings {
         "alphaMach", rnt_param(params, defaults, "alphaMach"),
         "alphaDeg", rnt_param(params, defaults, "alphaDeg"),
         "alphaBiasMax", rnt_param(params, defaults, "alphaBiasMax"),
+        "alphaBiasMin", rnt_param(params, defaults, "alphaBiasMin"),
         "alphaBiasRate", rnt_param(params, defaults, "alphaBiasRate"),
+        "alphaBiasSign", rnt_param(params, defaults, "alphaBiasSign"),
+        "lowMachAoaMach", rnt_param(params, defaults, "lowMachAoaMach"),
+        "lowMachAoaMin", rnt_param(params, defaults, "lowMachAoaMin"),
+        "handoverSpeed", rnt_param(params, defaults, "handoverSpeed"),
+        "handoverAGLMin", rnt_param(params, defaults, "handoverAGLMin"),
+        "handoverKeepControl", rnt_param(params, defaults, "handoverKeepControl"),
+        "modelAoA", rnt_param(params, defaults, "modelAoA"),
+        "sepDragFactor", rnt_param(params, defaults, "sepDragFactor"),
         "pitchKp", rnt_param(params, defaults, "pitchKp"),
         "pitchKi", rnt_param(params, defaults, "pitchKi"),
         "pitchKd", rnt_param(params, defaults, "pitchKd"),
@@ -161,6 +193,7 @@ FUNCTION rnt_settings {
         "controlPeriod", rnt_param(params, defaults, "controlPeriod"),
         "armDelay", rnt_param(params, defaults, "armDelay"),
         "armAGLMin", rnt_param(params, defaults, "armAGLMin"),
+        "entryStartAGL", rnt_param(params, defaults, "entryStartAGL"),
         "aoaMin", rnt_param(params, defaults, "aoaMin"),
         "aoaMax", rnt_param(params, defaults, "aoaMax"),
         "bankErrMax", rnt_param(params, defaults, "bankErrMax"),
@@ -277,7 +310,17 @@ FUNCTION rnt_step {
     SET RNT_CYCLE TO RNT_CYCLE + 1.
 
     LOCAL alphaBase IS rnt_alpha_schedule(settings, far["mach"]).
-    LOCAL alphaCmd IS alphaBase + RNT_ALPHA_BIAS.
+    LOCAL alphaLow IS settings["aoaMin"].
+    IF far["mach"] < settings["lowMachAoaMach"] {
+        SET alphaLow TO MIN(
+            settings["aoaMax"],
+            MAX(alphaLow, settings["lowMachAoaMin"])
+        ).
+    }
+    LOCAL alphaCmd IS MAX(
+        alphaLow,
+        MIN(settings["aoaMax"], alphaBase + RNT_ALPHA_BIAS)
+    ).
 
     IF NOT RNT_READY {
         SET RNT_BANK_MAG TO settings["bankInitial"].
@@ -357,20 +400,46 @@ FUNCTION rnt_step {
         SET crossTerm TO settings["crossBankGain"] * crossNow.
     }
 
-    // ---- AoA bias: bank 饱和时慢调 ----
-    IF attitudeOk AND (RNT_BANK_MAG >= settings["bankMax"] - 0.1)
-        AND (rangeErr > settings["rangeTol"]) {
-        SET RNT_ALPHA_BIAS TO MIN(
-            settings["alphaBiasMax"],
-            RNT_ALPHA_BIAS + settings["alphaBiasRate"]
-        ).
-    } ELSE IF attitudeOk AND (RNT_BANK_MAG <= settings["bankMin"] + 0.1)
-        AND (rangeErr < 0 - settings["rangeTol"]) {
-        SET RNT_ALPHA_BIAS TO MAX(
-            0 - settings["alphaBiasMax"],
-            RNT_ALPHA_BIAS - settings["alphaBiasRate"]
-        ).
+    // ---- AoA bias ----
+    // bank 正常时只在 bank 饱和后慢调；bankMin=bankMax=0 时两个饱和
+    // 分支恒成立，alpha bias 就是射程主控制。
+    // alphaBiasSign=+1：过冲降 AoA（amp 局部测试的符号，受控高 Mach 测得
+    // AoA↑→预测射程↑）；alphaBiasSign=-1：过冲抬 AoA（旧符号）。
+    // v63 整段飞行中 +1 没有带来收敛，因此保留开关做同高度 A/B。
+    IF settings["alphaBiasSign"] >= 0 {
+        IF attitudeOk AND (RNT_BANK_MAG >= settings["bankMax"] - 0.1)
+            AND (rangeErr > settings["rangeTol"]) {
+            SET RNT_ALPHA_BIAS TO MAX(
+                settings["alphaBiasMin"],
+                RNT_ALPHA_BIAS - settings["alphaBiasRate"]
+            ).
+        } ELSE IF attitudeOk AND (RNT_BANK_MAG <= settings["bankMin"] + 0.1)
+            AND (rangeErr < 0 - settings["rangeTol"]) {
+            SET RNT_ALPHA_BIAS TO MIN(
+                settings["alphaBiasMax"],
+                RNT_ALPHA_BIAS + settings["alphaBiasRate"]
+            ).
+        }
+    } ELSE {
+        IF attitudeOk AND (RNT_BANK_MAG >= settings["bankMax"] - 0.1)
+            AND (rangeErr > settings["rangeTol"]) {
+            SET RNT_ALPHA_BIAS TO MIN(
+                settings["alphaBiasMax"],
+                RNT_ALPHA_BIAS + settings["alphaBiasRate"]
+            ).
+        } ELSE IF attitudeOk AND (RNT_BANK_MAG <= settings["bankMin"] + 0.1)
+            AND (rangeErr < 0 - settings["rangeTol"]) {
+            SET RNT_ALPHA_BIAS TO MAX(
+                settings["alphaBiasMin"],
+                RNT_ALPHA_BIAS - settings["alphaBiasRate"]
+            ).
+        }
     }
+    // bias 刚更新；本周期就把新 AoA 命令交给控制环，不等下一轮预测。
+    SET alphaCmd TO MAX(
+        alphaLow,
+        MIN(settings["aoaMax"], alphaBase + RNT_ALPHA_BIAS)
+    ).
 
     // ---- Footprint（每 N 周期；预算不够就跳过） ----
     LOCAL outOfFootprint IS FALSE.
@@ -794,7 +863,8 @@ FUNCTION rnt_control_step {
     }
     LOCAL targetHeading IS rnt_heading_of(vRel).
 
-    LOCAL foreDir IS HEADING(targetPitch, targetHeading).
+    // kOS 的 HEADING 参数顺序是 HEADING(compass, pitch)，不是 (pitch, compass)。
+    LOCAL foreDir IS HEADING(targetHeading, targetPitch).
     LOCAL foreCmd IS foreDir:VECTOR.
     LOCAL upRef IS VXCL(foreCmd, UP:FOREVECTOR).
     IF upRef:MAG < 0.000001 {
@@ -938,6 +1008,24 @@ FUNCTION rnt_run {
         RETURN rnt_run_fail(cap["reason"]).
     }
 
+    // 高于 entryStartAGL 时 entry 不应答、不初始化控制；只等待下降到门限内。
+    IF settings["entryStartAGL"] > 0 {
+        LOCAL waitState IS pr_ship_state(settings).
+        IF waitState["agl"] >= settings["entryStartAGL"] {
+            rnt_log(
+                params,
+                "entry waiting for AGL<" + settings["entryStartAGL"]
+                + " current=" + ROUND(waitState["agl"], 1)
+            ).
+        }
+        WAIT UNTIL pr_ship_state(settings)["agl"] < settings["entryStartAGL"].
+        LOCAL startedState IS pr_ship_state(settings).
+        rnt_log(
+            params,
+            "entry start AGL=" + ROUND(startedState["agl"], 1)
+        ).
+    }
+
     LOCAL initResult IS rnt_control_init(params).
     IF NOT initResult["ok"] {
         RETURN rnt_run_fail(initResult["reason"]).
@@ -983,6 +1071,15 @@ FUNCTION rnt_run {
         // 两次预测之间也检查 600 m 门限，避免 release 被预测间隔拖晚。
         IF TIME:SECONDS >= nextAglCheck {
             LOCAL lowState IS pr_ship_state(settings).
+            IF (settings["handoverSpeed"] > 0)
+                AND (SHIP:VELOCITY:SURFACE:MAG < settings["handoverSpeed"])
+                AND (lowState["agl"] > settings["handoverAGLMin"])
+                AND (lowState["verticalSpeed"] < 0) {
+                SET result["agl"] TO lowState["agl"].
+                SET result["verticalSpeed"] TO lowState["verticalSpeed"].
+                SET releaseReason TO "handover-speed".
+                BREAK.
+            }
             IF (lowState["agl"] <= settings["handoverAGL"])
                 AND (lowState["verticalSpeed"] < 0) {
                 SET result["agl"] TO lowState["agl"].
@@ -1046,6 +1143,7 @@ FUNCTION rnt_run {
                 + " aoaU=" + ROUND(aoaUNow, 1)
                 + " cmd=" + ROUND(result["aoaCmd"], 1)
                 + "/" + ROUND(result["bankCmd"], 1)
+                + " bias=" + ROUND(result["aoaBias"], 1)
                 + " app=" + ROUND(appliedAoa, 1)
                 + "/" + ROUND(appliedBank, 1)
                 + " bank=" + ROUND(result["bankActual"], 1)
@@ -1101,7 +1199,15 @@ FUNCTION rnt_run {
         WAIT 0.
     }
 
-    LOCAL rel IS rnt_control_release().
+    LOCAL keepControl IS settings["handoverKeepControl"]
+        AND (releaseReason = "handover-speed").
+    LOCAL rel IS LEXICON(
+        "ok", TRUE, "released", 0, "stuck", 0, "mismatch", 0,
+        "reason", "control kept for next phase"
+    ).
+    IF NOT keepControl {
+        SET rel TO rnt_control_release().
+    }
     LOCAL summary IS LEXICON(
         "ok", rel["ok"],
         "reason", releaseReason,

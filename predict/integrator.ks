@@ -2,10 +2,13 @@
 //
 // 无飞控、无加载副作用。依赖 predict/far_aero.ks + FAR addon。
 //
-// 模型：中心重力 + FAR 气动力。FAR 的 AEROFORCEAT 用当前飞船姿态求
-// 气动力；预测器的 bank 命令通过绕空气相对速度旋转升力向量实现。
-// AoA 命令暂不改变 FAR 力的幅值（当前姿态的 Cl/Cd），只在输出里回传；
-// 这是第一版模型限制，靠 2 s 周期的反馈和后续标定修正。
+// 模型：中心重力 + FAR 气动力。modelAoA=TRUE 时用当前机体轴把相对气流
+// 改到命令 AoA 后再调 AEROFORCEAT，取该 AoA 下的阻力/升力；bank 命令通过
+// 绕空气相对速度旋转升力向量实现。modelAoA=FALSE 时退回旧版（当前姿态的
+// Cl/Cd，aoaCmd 只记录）。
+// sepDragFactor：把 FAR 阻力乘一个系数，补上 SEP 舵面未进入 FAR AEROFORCE
+// 的附加阻力。2026-12-20 v62 诊断在 AoA70/q≈0.037 下测得 FAR 阻力约需
+// ×1.31；默认先取 1.30，可通过 params["sepDragFactor"] 调整。
 //
 // 输出沿用统一 lexicon，并附加 rangeToGo/crossRange/handoverMiss/
 // terminalV/terminalH/predictSeconds/steps/endLat/endLng。
@@ -114,7 +117,10 @@ FUNCTION pr_int_along_track {
     RETURN along.
 }
 
-// 一步加速度：中心重力 + FAR 气动（bank 旋转升力）。
+// 一步加速度：中心重力 + FAR 气动。
+// modelAoA=TRUE 时按命令 AoA 构造相对气流向量查询 FAR（含 AoA 对阻力/升力
+// 的影响），再用 bankCmd 旋转升力；FALSE 时保留旧版“当前姿态气动力 + 几何
+// 旋转升力”模型（aoaCmd 只记录，不改变气动）。
 FUNCTION pr_int_accel {
     PARAMETER rVec.
     PARAMETER vVec.
@@ -124,6 +130,9 @@ FUNCTION pr_int_accel {
     PARAMETER omega.
     PARAMETER aoaCmd.
     PARAMETER bankCmd.
+    PARAMETER modelAoA.
+    PARAMETER sepDragFactor.
+    PARAMETER alphaProfile.
 
     LOCAL altNow IS rVec:MAG - Rbody.
     LOCAL vRel IS vVec - VCRS(omega, rVec).
@@ -132,38 +141,99 @@ FUNCTION pr_int_accel {
     LOCAL aeroAccel IS V(0, 0, 0).
 
     IF (altNow > 0) AND (vRel:MAG > 1) {
-        LOCAL forceResult IS pr_far_force_at(altNow, vRel).
+        LOCAL forceResult IS LEXICON(
+            "ok", FALSE, "reason", "", "force", V(0, 0, 0)
+        ).
+
+        IF modelAoA {
+            // 用当前机体轴构造“命令 AoA”的相对气流：保持 F/T 平面速度与
+            // 侧滑分量，只改 F/T 分量（正 AoA = 气流从腹部来，vT<0）。
+            LOCAL foreNow IS SHIP:FACING:FOREVECTOR.
+            LOCAL topNow IS SHIP:FACING:TOPVECTOR.
+            LOCAL starNow IS SHIP:FACING:STARVECTOR.
+            LOCAL vF IS VDOT(vRel, foreNow).
+            LOCAL vT IS VDOT(vRel, topNow).
+            LOCAL vS IS VDOT(vRel, starNow).
+            LOCAL planarMag IS SQRT(vF * vF + vT * vT).
+            LOCAL aoaUse IS MAX(0, MIN(90, aoaCmd)).
+            // 可选的预测用 AoA 高度剖面（transition）：把未来 nominal ramp
+            // 计入 p0，而不是把当前目标当成全程常数。控制目标本身不变。
+            IF alphaProfile:HASKEY("startAgl") {
+                LOCAL pStartAgl IS alphaProfile["startAgl"].
+                LOCAL pExitAgl IS alphaProfile["exitAgl"].
+                LOCAL pSpan IS MAX(1, pStartAgl - pExitAgl).
+                LOCAL pNow IS MAX(
+                    0, MIN(1, (pStartAgl - altNow) / pSpan)
+                ).
+                SET pNow TO pNow * pNow * (3 - 2 * pNow).
+                SET aoaUse TO (1 - pNow) * alphaProfile["startAoa"]
+                    + pNow * alphaProfile["targetAoa"].
+                SET aoaUse TO MAX(0, MIN(90, aoaUse)).
+            }
+            LOCAL aoaRad IS aoaUse * CONSTANT:PI / 180.
+            LOCAL vSim IS (planarMag * COS(aoaRad)) * foreNow
+                + (0 - planarMag * SIN(aoaRad)) * topNow
+                + vS * starNow.
+            SET forceResult TO pr_far_force_at(altNow, vSim).
+            IF forceResult["ok"] {
+                LOCAL forceAA IS forceResult["force"].
+                LOCAL vSimHat IS vSim:NORMALIZED.
+                LOCAL dragAA IS VDOT(forceAA, vSimHat).
+                LOCAL liftVecAA IS forceAA - dragAA * vSimHat.
+                LOCAL liftMagAA IS liftVecAA:MAG.
+                LOCAL eV IS vRel:NORMALIZED.
+                LOCAL eH IS VCRS(rVec, vRel).
+                IF eH:MAG > 0.000001 {
+                    SET eH TO eH:NORMALIZED.
+                    LOCAL eUp IS (VCRS(eV, eH)):NORMALIZED.
+                    LOCAL liftDirCmd IS (
+                        ANGLEAXIS(bankCmd, eV) * eUp
+                    ):NORMALIZED.
+                    SET aeroAccel TO (
+                        dragAA * sepDragFactor * eV + liftMagAA * liftDirCmd
+                    ) / massNow.
+                } ELSE {
+                    SET aeroAccel TO forceAA / massNow.
+                }
+            }
+        } ELSE {
+            SET forceResult TO pr_far_force_at(altNow, vRel).
+            IF forceResult["ok"] {
+                LOCAL force IS forceResult["force"].
+                LOCAL eV IS vRel:NORMALIZED.
+                LOCAL eH IS VCRS(rVec, vRel).
+                IF eH:MAG > 0.000001 {
+                    SET eH TO eH:NORMALIZED.
+                    LOCAL eUp IS (VCRS(eV, eH)):NORMALIZED.
+                    LOCAL eSide IS (VCRS(eV, eUp)):NORMALIZED.
+                    LOCAL dragComp IS VDOT(force, eV).
+                    LOCAL liftVec IS force - dragComp * eV.
+                    IF liftVec:MAG > 0.000001 {
+                        LOCAL liftDirNow IS liftVec:NORMALIZED.
+                        LOCAL bankNow IS VANG(liftDirNow, eUp).
+                        IF VDOT(liftDirNow, eSide) < 0 {
+                            SET bankNow TO 0 - bankNow.
+                        }
+                        LOCAL bankDelta IS bankCmd - bankNow.
+                        LOCAL liftCmd IS ANGLEAXIS(bankDelta, eV) * liftVec.
+                        SET aeroAccel TO (
+                            dragComp * sepDragFactor * eV + liftCmd
+                        ) / massNow.
+                    } ELSE {
+                        SET aeroAccel TO force / massNow.
+                    }
+                } ELSE {
+                    SET aeroAccel TO force / massNow.
+                }
+            }
+        }
+
         IF NOT forceResult["ok"] {
             RETURN LEXICON(
                 "ok", FALSE,
                 "reason", forceResult["reason"],
                 "accel", V(0, 0, 0)
             ).
-        }
-
-        LOCAL force IS forceResult["force"].
-        LOCAL eV IS vRel:NORMALIZED.
-        LOCAL eH IS VCRS(rVec, vRel).
-        IF eH:MAG > 0.000001 {
-            SET eH TO eH:NORMALIZED.
-            LOCAL eUp IS (VCRS(eV, eH)):NORMALIZED.
-            LOCAL eSide IS (VCRS(eV, eUp)):NORMALIZED.
-            LOCAL dragComp IS VDOT(force, eV).
-            LOCAL liftVec IS force - dragComp * eV.
-            IF liftVec:MAG > 0.000001 {
-                LOCAL liftDirNow IS liftVec:NORMALIZED.
-                LOCAL bankNow IS VANG(liftDirNow, eUp).
-                IF VDOT(liftDirNow, eSide) < 0 {
-                    SET bankNow TO 0 - bankNow.
-                }
-                LOCAL bankDelta IS bankCmd - bankNow.
-                LOCAL liftCmd IS ANGLEAXIS(bankDelta, eV) * liftVec.
-                SET aeroAccel TO (dragComp * eV + liftCmd) / massNow.
-            } ELSE {
-                SET aeroAccel TO force / massNow.
-            }
-        } ELSE {
-            SET aeroAccel TO force / massNow.
         }
     }
 
@@ -175,7 +245,7 @@ FUNCTION pr_int_accel {
 }
 
 // 主预测：从当前状态积分到 handoverAGL（目标地面 + handoverAGL）。
-// aoaCmd 仅回传/记录；bankCmd 是带符号倾侧角（deg，右正）。
+// aoaCmd 在 modelAoA=TRUE 时决定气动，FALSE 时只记录；bankCmd 是带符号倾侧角。
 FUNCTION pr_int_predict {
     PARAMETER params.
     PARAMETER targetContext.
@@ -193,6 +263,20 @@ FUNCTION pr_int_predict {
     LOCAL targetGeo IS targetContext["geo"].
     LOCAL targetLat IS targetGeo:LAT.
     LOCAL targetLng IS targetGeo:LNG.
+
+    LOCAL modelAoA IS TRUE.
+    IF params:HASKEY("modelAoA") {
+        SET modelAoA TO params["modelAoA"].
+    }
+    LOCAL sepDragFactor IS 1.30.
+    IF params:HASKEY("sepDragFactor") {
+        SET sepDragFactor TO params["sepDragFactor"].
+    }
+    SET sepDragFactor TO MAX(0, sepDragFactor).
+    LOCAL alphaProfile IS LEXICON().
+    IF params:HASKEY("alphaProfile") {
+        SET alphaProfile TO params["alphaProfile"].
+    }
 
     LOCAL handoverAGL IS 600.
     IF params:HASKEY("handoverAGL") {
@@ -283,7 +367,8 @@ FUNCTION pr_int_predict {
         ELSE IF altNow > 5000 { SET dt TO 2. }
 
         LOCAL accelResult IS pr_int_accel(
-            rVec, vVec, shipMass, Rbody, muBody, omega, aoaCmd, bankCmd
+            rVec, vVec, shipMass, Rbody, muBody, omega,
+            aoaCmd, bankCmd, modelAoA, sepDragFactor, alphaProfile
         ).
         IF NOT accelResult["ok"] {
             RETURN pr_int_fail(accelResult["reason"]).
@@ -370,6 +455,8 @@ FUNCTION pr_int_predict {
         "terminalH", MAX(0, endAlt - groundAlt),
         "predictSeconds", elapsed,
         "steps", stepCount,
+        "modelAoA", modelAoA,
+        "sepDragFactor", sepDragFactor,
         "endLat", endLat,
         "endLng", endLng,
         "geoShipRaw", geoShipRaw,

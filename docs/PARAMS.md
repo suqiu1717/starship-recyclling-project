@@ -100,8 +100,37 @@ RUNPATH("0:/main/executive.ks").
 | `footprintEvery` | 10 | 每 N 个周期做一次可达 range 包线检查 |
 | `alphaMach` | `LIST(0,1,5,10,20,40)` | AoA 时间表的 Mach 节点 |
 | `alphaDeg` | `LIST(20,30,45,60,70,70)` | 对应名义 AoA（deg，腹部） |
-| `alphaBiasMax` | 8 | AoA 偏置限幅（deg） |
+| `alphaBiasMax` | 8 | AoA 正向偏置限幅（deg） |
+| `alphaBiasMin` | -8 | 负向 bias 下限（deg，独立于正向） |
 | `alphaBiasRate` | 1 | 每周期 AoA 偏置最大变化（deg） |
+| `alphaBiasSign` | 1 | +1 过冲降 AoA；-1 过冲抬 AoA（旧符号） |
+| `lowMachAoaMach` | 2.5 | 低 Mach 保护阈值（Mach） |
+| `lowMachAoaMin` | 40 | 低 Mach AoA 指令下限（deg） |
+| `handoverSpeed` | 0 | 0=关闭；速度低于该值且 AGL 高于 `handoverAGLMin` 时结束 entry |
+| `handoverAGLMin` | 0 | 速度交接门限的高度下限（m AGL） |
+| `handoverKeepControl` | FALSE | 速度交接时不释放控制/襟翼，交给下一阶段 |
+| `entryStartAGL` | 100000 | entry 高于该 AGL 只等待、不初始化控制；低于它才启动 |
+
+衔接段参数（`guidance/transition.ks`）：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `transitionStartSpeed` | 3000 | 交接速度上限（m/s，空气相对） |
+| `transitionStartAGL` | 20000 | 交接高度下限（m AGL） |
+| `transitionExitAGL` | 30000 | 退出高度（m AGL） |
+| `transitionGuidancePeriod` | 3 | 衔接段制导周期（s） |
+| `transitionAoaMin` | 0 | 过渡段独立 AoA 下限（deg） |
+| `transitionAoaMax` | 90 | 过渡段独立 AoA 上限（deg） |
+| `transitionBank` | 0 | 过渡段 bank 渐隐目标（deg） |
+
+v74 起 transition 不再设置 `transitionAoa`：AoA 由 entry 的 Mach 调度 +
+`alphaBias`/落点预测决定；v76 起过渡段用独立 `transitionAoaMin/Max`
+覆盖 entry 的 AoA 包线和 low-Mach 下限；`transitionBank` 仍按高度进度
+渐隐到0。
+
+预测器可选 `alphaProfile`（`LEXICON(startAgl, exitAgl, startAoa, targetAoa)`）：按高度把未来 nominal AoA 计入积分预测。v74 起 transition 不再设置它，保留给后续需要预测未来剖面的阶段。
+
+rcp transition 模式另用 `entryAimOffset`（m，默认 0；v72/v73 曾用 +50/+70 km 试验）：entry 的瞄准点向 pad 外延伸；transition 仍瞄真实 pad。该参数属于测试/交接调度，不是 `rnt_settings` 的制导增益。
 
 控制组（详见 `docs/CONTROL.md`）：
 

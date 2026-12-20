@@ -247,6 +247,11 @@ KSP 存档时持久化；本模块不恢复原剖面。TR 不建模推力/分级
 | `guidance/reentry.ks` | `rnt_step(params, targetContext)`：2 s 周期的预测-校正，输出 `aoaCmd`/`bankCmd`/footprint/handover 门禁；闭环姿态控制见 `docs/CONTROL.md` |
 | `tools/tests/reentry_probe.ks` | 预测-only 探针：不锁 STEERING/THROTTLE、不写 ctl_wing 字段 |
 
+`params["alphaProfile"]` 可选：`LEXICON(startAgl, exitAgl, startAoa, targetAoa)`。
+设置后，积分器在每一步按当前高度用 smoothstep 计算预测 AoA，而不是把
+`aoaCmd` 当全程常数；当前控制目标不受影响。v71 起 transition 曾用它把
+未来 nominal ramp 计入 p0；v74 取消该 ramp 后 transition 不再设置，接口保留。
+
 前置依赖是重编译的 kOS-Ferram addon：
 `GameData/kOS-Addons/Ferram/kOS-AddOns-Ferram.dll`（源码在
 `GameData/kOS-Ferram/Source/`，安装/编译说明见该目录 README）。
@@ -269,8 +274,14 @@ KSP 存档时持久化；本模块不恢复原剖面。TR 不建模推力/分级
 - 状态用惯性 raw 轴：`r = -SHIP:BODY:POSITION`、`v = SHIP:VELOCITY:ORBIT`；
   大气相对速度 `vRel = v - ω × r`，`ω = BODY:ANGULARVEL`，方向用
   `v - SHIP:VELOCITY:SURFACE` 校验符号（kOS 的 ANGULARVEL 方向不可盲信）。
-- 每步 `a = -μ r/|r|³ + (drag + lift)/m`；FAR 力按当前姿态求，再把升力
-  分量绕 `vRel` 旋转 `bankCmd - bankNow`，实现 bank 对预测轨迹的影响。
+- 每步 `a = -μ r/|r|³ + (drag + lift)/m`。`modelAoA=TRUE`（默认）时，用当前
+  机体轴把相对气流改到命令 AoA 后调用 `AEROFORCEAT`，取该 AoA 下的阻力/升力，
+  再把升力绕实际 `vRel` 旋转到 `bankCmd`；`modelAoA=FALSE` 时退回旧版，按当前
+  姿态求 FAR 力，只按几何旋转升力（`aoaCmd` 只记录）。
+- `sepDragFactor`（默认 1.30）把 FAR 阻力分量乘系数，补上 SEP 舵面未进入 FAR
+  `AEROFORCE` 的附加阻力。2026-12-20 v62 诊断（AoA70、q≈0.037）测得总气动力
+  比 FAR 约多 28%，缺失部分几乎正好是 FAR 阻力 ×1.31（总力方向与 FAR 夹角
+  4.4°，与纯阻力叠加一致）；1.0 可关闭。该系数只加阻力，不改变升力。
 - 步长：>40 km 用 10 s，>20 km 用 4 s，>5 km 用 2 s，低空 1 s；最多 400 步。
   终止高度：`predictGround=TRUE`（默认）时是**目标地面高度**（撞击点），
   `handoverMiss/crossRange/rangeToGo/endLat/endLng` 都是地面点；`FALSE` 时
@@ -289,9 +300,15 @@ KSP 存档时持久化；本模块不恢复原剖面。TR 不建模推力/分级
   `+1`，否则 `-1`。结果带 `spinSign/vRotEast` 供验证。
 - 前视参考点：积分中第一次 `tPred >= refLookahead`（默认 2 s）时记录
   `refR/refV/refTime` 供诊断；`targetHeading` 用当前空气相对速度的水平方向。
-- **限制**：FAR 力用当前姿态的 Cl/Cd；积分中 `aoaCmd` 只记录、不改变气动
-  系数，AoA 大幅偏离当前值时模型偏乐观/偏保守。bank 效果是几何旋转升力，
-  不包含控制响应延迟。后续可用 Cl(α)/Cd(α) 表或在线标定修正。
+- **限制**：新 AoA 模型仍使用当前姿态的机体轴/舵面状态，未建模姿态和舵面响应
+  延迟；升力幅值按当前滚转/控制面状态取。v62 诊断证明实际滚转不会让总升力
+  bank（滚转 20°、`topB≈38.6°` 时总横向加速度仅约 -0.21 m/s²），所以预测器里
+  “按 bankCmd 旋转升力”的项目前只表示理想假设，不能用于实际射程/横向控制。
+  后续可重估 Cl(α)/Cd(α) 与 SEP 阻力模型。
+- 当前 flight 的 AoA bias 射程试验在 `modelAoA=TRUE` 下直接预测 `aoaCmd`；
+  `tools/tests/amp.ks` 用于对照 legacy/model 和不同 AoA/bank 的预测：
+  它会先用 `LOCK STEERING` 把飞行器保持到 `holdAoA`（默认 50°）/bank 0，
+  稳定后再预测，最后释放；中途 Ctrl+C 需运行 `rcp_release.ks`。
 - 积分器目前是**显式 Euler**（每步 1 次 FAR 力），先用粗步长把预测压在
   2 s 预算内；Heun/RK2（每步 2 次 FAR 力）等 `predictSeconds` 实测后再决定。
   显式 Euler 在 10 s 高空步长下会积累几十 km 量级的误差，这个偏差应该靠
@@ -305,7 +322,7 @@ KSP 存档时持久化；本模块不恢复原剖面。TR 不建模推力/分级
 ok, source="integrator", valid, reason, sampleTime, age,
 impactGeo, impactPos, impactTime, miss,
 rangeToGo, crossRange, handoverMiss,
-terminalV, terminalH, predictSeconds, steps, endLat, endLng, geoShipRaw,
+terminalV, terminalH, predictSeconds, steps, modelAoA, sepDragFactor, endLat, endLng, geoShipRaw,
 refR, refV, refTime, spinSign, vRotEast
 ```
 
