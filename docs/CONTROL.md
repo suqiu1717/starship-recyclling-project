@@ -72,7 +72,7 @@ rnt_run
 RUNPATH("0:/tools/tests/rcp.ks").
 ```
 
-`RCP_MODE` 取 `"hold"` / `"flight"` / `"transition"`。日志写 `0:/logs/rcp.log`。
+`RCP_MODE` 取 `"hold"` / `"flight"` / `"transition"` / `"lowalt"`。日志写 `0:/logs/rcp.log`。
 启动行的 `ctlBuild=` 是 `guidance/reentry.ks` 的构建号（诊断 `RUNONCEPATH`
 是否加载旧版）；`build=` 是探针自己的。
 
@@ -207,8 +207,8 @@ v62 诊断（同工况）：
   （当前 rcp 的 `transition` 模式）把控制交给 `gtr_run`。若
   `handoverKeepControl=TRUE`，entry 不释放控制/襟翼，transition 复用已有
   `LOCK STEERING` 会话；独立启动时 transition 自己 init。
-- **退出**：AGL < `transitionExitAGL`（v70 起 30 km）退出并释放，返回
-  `transition-exit`；本次没有 terminal/landing，后续 terminal 由 30 km
+- **退出**：AGL < `transitionExitAGL`（v77 起 35 km）退出并释放，返回
+  `transition-exit`；本次没有 terminal/landing，后续 terminal 由 35 km
   以下接管。entry 的兜底交接高度也跟随 exitAGL，避免 speed 门未触发时
   entry 直接飞过终止高度。
 - **制导**：`transitionGuidancePeriod=3` s；仍调用 `rnt_step`。
@@ -221,14 +221,17 @@ v62 诊断（同工况）：
   `transitionAoaMax=90`；调用 `rnt_step` 时临时覆盖 `aoaMin/aoaMax/
   lowMachAoaMin`，不继承 entry 的 `lowMachAoaMin=40`，调用后恢复。控制
   settings 也同步使用过渡段包线。
+- **速度基准**：v80 起 transition 调用 `rnt_step` 时设置
+  `velocityErrorFrame=TRUE`，`rangeError/crossRange` 改用预测落点相对目标、
+  沿当前空气相对水平速度方向的 miss 投影；调用后恢复。entry 仍为旧基准。
 - **瞄准**：v74 起 `entryAimOffset=0`，entry 和 transition 都直接瞄准真实 pad；
   v72/v73 的 +50/+70 km 虚拟瞄准偏移不再默认使用。
 - **控制权**：entry 的 `handoverKeepControl` 避免 transition 开始时的
   释放/重新展开襟翼瞬态；transition 退出时统一 release。
-- **日志**：`TRN start ... build=2026-12-20-e`、`TRN t=... p=... cmd=...`
+- **日志**：`TRN start ... build=2026-12-21-h ... velFrame=1`、`TRN t=... p=... cmd=...`
   和 `TRN done reason=...`；`p` 现在只表示 bank 渐隐进度，不再是 AoA ramp。
   RCP 参数行输出 `gtrBuild=`。
-- **当前没有 terminal 阶段**：30 km 后由未来的 terminal 接管；entry 正常
+- **当前没有 terminal 阶段**：35 km 后由未来的 terminal 接管；entry 正常
   600 m handover 只在非 transition 流程中触发。
 
 首飞 v69（起点 AGL 123.6 km；交接 AGL 62.1 km / speed 2994.5；`released=0`、
@@ -293,7 +296,40 @@ bankF全程0。**高AoA的 bankF≈180°现象消失**。射程仍短约13km，�
 
 v76：过渡段改为独立 AoA 包线 `transitionAoaMin=0`、`transitionAoaMax=90`，
 不再继承 entry 的 `lowMachAoaMin=40`；预测器调用临时覆盖并恢复参数。
-`GTR_BUILD=f`、RCP v76；尚未飞行。
+`GTR_BUILD=f`、RCP v76。
+
+v76 首飞（entry 等待 129.0km、99.99km 启动；交接 AGL62.36km/speed2997.3）：
+52 个 TRN 样本，持续168.2 s，平均间隔3.30 s；exit AGL29.95km；rangeErr
++35.3→-13.4 km；bias +19→-5；最终 cmd/实际≈26.9/28.3°；bankF全程0；
+无 invalid、release clean。独立 AoA 下限生效（末段已低于40°），但降低 AoA
+没有改善射程：-13.4 km 比 v75 的 -12.9 km 还略差。说明当前不是低 Mach
+AoA 下限卡住射程，旧符号下“欠射降 AoA”在低 Mach 段可能不是正确的控制方向。
+
+## 低空段 `guidance/lowalt.ks`（v78 起，v79 速度基准）
+
+- **阶段位置**：35 km（transition 退出）→ 600 m（landing 预点火前）；
+  本版只测到 600 m，不调用 landing。
+- **独立控制**：lowalt 自己 `rnt_control_init`/`rnt_control_release`；
+  transition 在 35 km 已 release。
+- **AoA**：基线90°、包线85..90°；通过 `alphaBias`（俯仰/AoA 通道）修正
+  预测落点 rangeErr。`lowAltAoaBase=90`、`lowAltAoaMin=85`、`lowAltAoaMax=90`。
+- **横向**：`crossRange → bank/roll`，`crossGain=-0.001`、`bankMax=20°`，
+  沿用 `steerBankSign`；v62 已知 roll 对总升力方向权限很弱，第一版仍按要求
+  实测 bank/roll 响应。
+- **制导周期**：3 s；控制周期 0.05 s。预测器用 AoA 90°基线 + 独立包线，
+  bank 预测的射程控制关闭（bankMax=0）；bank 只作为 lowalt 横向指令。
+- **误差基准**：v79 起 lowalt 设置 `velocityErrorFrame=TRUE`。`rangeError`/`crossRange`
+  改为预测落点相对目标的 miss 向量在当前空气相对水平速度方向上的投影：
+  `rangeErr=miss·vHat`（正=目标前方）、`crossErr=miss·sHat`（正=速度右侧）。
+  旧定义保存在 `rangeErrorOld`/`crossRangeOld`；entry/transition 默认仍为旧定义。
+- **RCP**：默认 `RCP_MODE="lowalt"`；若启动时高于35 km，先用 transition 模式
+  带到35 km 再进入 lowalt；若当前已≤35 km，直接 lowalt。启动等待日志为
+  `LAT waiting...`，开始为 `LAT start ...`，退出为 `LAT done reason=lowalt-exit`。
+- **交接**：退出时 600 m release；landing 后续再接，当前不点火。
+
+v78 首飞（35km→600m）：92 个 LAT 样本/319.1 s；rangeErr -5.5→-19.7 km；
+bias -10 饱和；AoA 最终85°；bankCmd 起始-20°、bankF程≈0；预测cross 21km→30m，
+但实际FAR bank不响应，不能认定横向修正。v79 先把低空段的误差改成速度基准，待复测。
 
 ## AoA 射程控制试验（2026-12-20，flight）
 

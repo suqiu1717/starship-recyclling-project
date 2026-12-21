@@ -96,6 +96,7 @@ RUNPATH("0:/main/executive.ks").
 | `bankRate` | 5 | 每个制导周期 bank 幅度最大变化（deg） |
 | `rangeGain` | 0.00002 | 还没有 secant 历史时的首周期增益（deg/m） |
 | `rangeTol` | 2000 | range 误差死区（m） |
+| `velocityErrorFrame` | FALSE | TRUE=range/cross 用速度基准的预测落点 miss 投影；v79 起 lowalt 设 TRUE，v80 起 transition 设 TRUE，entry 仍 FALSE |
 | `lateralDeadband` | 5000 | crossrange 死区（m），小于它不做 cross→bank 修正 |
 | `footprintEvery` | 10 | 每 N 个周期做一次可达 range 包线检查 |
 | `alphaMach` | `LIST(0,1,5,10,20,40)` | AoA 时间表的 Mach 节点 |
@@ -117,7 +118,7 @@ RUNPATH("0:/main/executive.ks").
 |---|---|---|
 | `transitionStartSpeed` | 3000 | 交接速度上限（m/s，空气相对） |
 | `transitionStartAGL` | 20000 | 交接高度下限（m AGL） |
-| `transitionExitAGL` | 30000 | 退出高度（m AGL） |
+| `transitionExitAGL` | 35000 | 退出高度（m AGL） |
 | `transitionGuidancePeriod` | 3 | 衔接段制导周期（s） |
 | `transitionAoaMin` | 0 | 过渡段独立 AoA 下限（deg） |
 | `transitionAoaMax` | 90 | 过渡段独立 AoA 上限（deg） |
@@ -131,6 +132,22 @@ v74 起 transition 不再设置 `transitionAoa`：AoA 由 entry 的 Mach 调度 
 预测器可选 `alphaProfile`（`LEXICON(startAgl, exitAgl, startAoa, targetAoa)`）：按高度把未来 nominal AoA 计入积分预测。v74 起 transition 不再设置它，保留给后续需要预测未来剖面的阶段。
 
 rcp transition 模式另用 `entryAimOffset`（m，默认 0；v72/v73 曾用 +50/+70 km 试验）：entry 的瞄准点向 pad 外延伸；transition 仍瞄真实 pad。该参数属于测试/交接调度，不是 `rnt_settings` 的制导增益。
+
+低空段参数（`guidance/lowalt.ks`）：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `lowAltStartAGL` | 35000 | 低空段起点（m AGL） |
+| `lowAltExitAGL` | 600 | 低空段结束（m AGL） |
+| `lowAltGuidancePeriod` | 3 | 低空段制导周期（s） |
+| `lowAltAoaBase` | 90 | AoA 基线（deg） |
+| `lowAltAoaMin` | 85 | AoA 下界（deg） |
+| `lowAltAoaMax` | 90 | AoA 上界（deg） |
+| `lowAltBankMax` | 20 | 横向 roll/bank 上限（deg） |
+| `lowAltCrossGain` | -0.001 | crossRange→bank 增益（deg/m） |
+| `lowAltCrossDeadband` | 1000 | 横向死区（m） |
+
+`lowAlt*` 是 rcp 测试/交接参数；lowalt 内部预测用 AoA 90°基线+独立包线，控制用同一包线，预测参数调用后恢复。
 
 控制组（详见 `docs/CONTROL.md`）：
 

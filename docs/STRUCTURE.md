@@ -9,7 +9,7 @@
 0:/
 ├─ boot/                 # 启动/入口：扁平，每 CPU/任务一个（当前 ltslanding.ks）
 ├─ main/                 # 主程序：状态机、调度、安全/中止
-├─ guidance/             # 飞控阶段：landing.ks（翻转+末段）、reentry.ks（再入预测-校正）、transition.ks（entry 后衔接）
+├─ guidance/             # 飞控阶段：landing.ks（翻转+末段）、reentry.ks（再入预测-校正）、transition.ks（entry 后衔接）、lowalt.ks（35km→600m）
 ├─ predict/              # 预测：统一接口 + TR 封装 + 3DOF/FAR 积分器
 ├─ lib/                  # 公共库：无加载副作用的函数/常量
 ├─ data/                 # 测量值/预设/站点/气动表（不是可调参数）
@@ -25,11 +25,11 @@
 |---|---|---|
 | `boot/` | 每个 CPU/任务一个入口：`GLOBAL <PROFILE>_PARAMS IS LEXICON(...)`、钩子函数、`RUNPATH` 到主程序（当前 `boot/ltslanding.ks`） | 飞控逻辑、共享参数文件、子目录 |
 | `main/` | 顶层状态机（等待分离→boostback→entry→aero→terminal→结束）、阶段结果处理、中止/兜底 | 具体制导算法、发动机/几何细节 |
-| `guidance/` | 每个飞行阶段的闭环控制（`landing.ks` 翻转+末段，`reentry.ks` 再入预测-校正+姿态闭环，`transition.ks` entry 后衔接段），入参为 `params`，返回结果 | 参数定义、公共数学、预测器实现 |
+| `guidance/` | 每个飞行阶段的闭环控制（`landing.ks` 翻转+末段，`reentry.ks` 再入预测-校正+姿态闭环，`transition.ks` entry 后衔接段，`lowalt.ks` 35km→600m 低空段），入参为 `params`，返回结果 | 参数定义、公共数学、预测器实现 |
 | `predict/` | 统一预测接口；解析解、积分器、可选 addon 封装都实现同一接口 | 直接锁油门/姿态、阶段调度 |
 | `lib/` | 数学、轨道/地理、发动机/部件、控制、HUD/日志等无状态工具 | 飞船参数、任务阶段状态、加载时查询 `SHIP` |
 | `data/` | 探针标定结果、站点坐标、气动表、下降剖面等**数据** | 可调飞行参数（归 boot）、代码逻辑 |
-| `tools/` | 标定探针、台架测试、宿主机分析；不进入飞控加载链。再入控制用 `rcp.ks`（hold/flight/transition，LOCK STEERING）和应急 `rcp_release.ks`；`lib/ctl_wing.ks` 仅旧探针/历史使用 | 飞行会调用的模块 |
+| `tools/` | 标定探针、台架测试、宿主机分析；不进入飞控加载链。再入控制用 `rcp.ks`（hold/flight/transition/lowalt，LOCK STEERING）和应急 `rcp_release.ks`；`lib/ctl_wing.ks` 仅旧探针/历史使用 | 飞行会调用的模块 |
 | `logs/` | `LOG ... TO 0:/logs/...` 生成的文件、探针日志、飞行遥测 | 源码、文档 |
 | `docs/` | 结构规约、参数表、飞行记录 | 运行时代码 |
 | `archive/` | 旧版本、`COMPILE` 产生的 `.ksm`、废弃脚本 | 当前飞控加载的文件 |
@@ -106,7 +106,7 @@ handover 释放规则和 Ctrl+C 应急见 `docs/CONTROL.md`。旧直接
 也可用 `handoverSpeed`/`handoverAGLMin` 在更高处交接，`handoverKeepControl`
 让控制不释放。**不自动启动 landing.ks**；landing 的 flap 写入会被仍启用的
 `SEPFlapTarget` 覆盖，必须等 release 完成。衔接段见
-`guidance/transition.ks`，它复用已锁定的控制并在 AGL<30 km 释放。
+`guidance/transition.ks`，它复用已锁定的控制并在 AGL<35 km 释放。
 
 ## 外部 addon（GameData/kOS-Addons/）
 

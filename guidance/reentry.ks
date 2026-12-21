@@ -38,7 +38,7 @@ GLOBAL RNT_BUILD IS "".
 GLOBAL RNT_EAST IS V(0, 0, 0).
 GLOBAL RNT_EAST_TIME IS -100.
 GLOBAL RNT_LAST_BANK_CMD IS 60.
-SET RNT_BUILD TO "2026-12-20-l".
+SET RNT_BUILD TO "2026-12-21-m".
 
 FUNCTION rnt_defaults {
     RETURN LEXICON(
@@ -55,6 +55,9 @@ FUNCTION rnt_defaults {
         "bankRate", 5,
         "rangeGain", 0.00002,
         "rangeTol", 2000,
+        // TRUE 时 rangeError/crossRange 用预测落点相对目标、按当前速度方向投影
+        // 的速度基准；FALSE 保持旧版“当前→目标”大圆基准。
+        "velocityErrorFrame", FALSE,
         "lateralDeadband", 5000,
         "crossBankGain", -0.00005,
         "footprintEvery", 10,
@@ -163,6 +166,7 @@ FUNCTION rnt_settings {
         "bankRate", rnt_param(params, defaults, "bankRate"),
         "rangeGain", rnt_param(params, defaults, "rangeGain"),
         "rangeTol", rnt_param(params, defaults, "rangeTol"),
+        "velocityErrorFrame", rnt_param(params, defaults, "velocityErrorFrame"),
         "lateralDeadband", rnt_param(params, defaults, "lateralDeadband"),
         "crossBankGain", rnt_param(params, defaults, "crossBankGain"),
         "footprintEvery", MAX(1, rnt_param(params, defaults, "footprintEvery")),
@@ -293,6 +297,49 @@ FUNCTION rnt_bool {
     RETURN "0".
 }
 
+// 速度基准的预测落点误差：预测落点相对目标点的 miss 向量，
+// 沿当前空气相对水平速度方向分解。rangeErr 正=越过目标方向，
+// crossErr 正=速度方向右侧。
+FUNCTION rnt_velocity_error {
+    PARAMETER p0.
+    PARAMETER targetContext.
+
+    LOCAL tGeo IS targetContext["geo"].
+    LOCAL tLat IS tGeo:LAT.
+    LOCAL tLng IS tGeo:LNG.
+    LOCAL iLat IS p0["endLat"].
+    LOCAL iLng IS p0["endLng"].
+    LOCAL bodyR IS SHIP:BODY:RADIUS.
+
+    LOCAL dN IS (iLat - tLat) * bodyR * CONSTANT:PI / 180.
+    LOCAL dLng IS iLng - tLng.
+    UNTIL (dLng >= -180) AND (dLng <= 180) {
+        IF dLng > 180 { SET dLng TO dLng - 360. }
+        IF dLng < -180 { SET dLng TO dLng + 360. }
+    }
+    LOCAL dE IS dLng * COS(tLat) * bodyR * CONSTANT:PI / 180.
+
+    LOCAL hVec IS VXCL(UP:FOREVECTOR, SHIP:VELOCITY:SURFACE).
+    LOCAL hdg IS 0.
+    IF hVec:MAG > 1 {
+        SET hdg TO rnt_heading_of(SHIP:VELOCITY:SURFACE).
+    } ELSE {
+        LOCAL curGeo IS SHIP:GEOPOSITION.
+        SET hdg TO pr_int_bearing(
+            curGeo:LAT, curGeo:LNG, tLat, tLng
+        ).
+    }
+    LOCAL vN IS COS(hdg).
+    LOCAL vE IS SIN(hdg).
+
+    RETURN LEXICON(
+        "rangeErr", dN * vN + dE * vE,
+        "crossErr", 0 - dN * vE + dE * vN,
+        "heading", hdg,
+        "miss", SQRT(dN * dN + dE * dE)
+    ).
+}
+
 // 预测-校正一步（2 s 周期；不锁控制）。
 FUNCTION rnt_step {
     PARAMETER params.
@@ -347,6 +394,10 @@ FUNCTION rnt_step {
     LOCAL curLat IS curGeo:LAT.
     LOCAL curLng IS curGeo:LNG.
     LOCAL rangeErr IS 0.
+    LOCAL rangeErrOld IS 0.
+    LOCAL crossOld IS p0["crossRange"].
+    LOCAL crossControl IS p0["crossRange"].
+    LOCAL velocityFrame IS settings["velocityErrorFrame"].
     LOCAL valid IS p0["ok"].
     LOCAL reason IS p0["reason"].
     // 姿态已经翻出正常范围时，预测的 bank/AoA 响应不可信：
@@ -360,6 +411,12 @@ FUNCTION rnt_step {
         SET rangeErr TO rnt_range_error(
             p0, curLat, curLng, targetLat, targetLng
         ).
+        SET rangeErrOld TO rangeErr.
+        IF velocityFrame {
+            LOCAL vErr IS rnt_velocity_error(p0, targetContext).
+            SET rangeErr TO vErr["rangeErr"].
+            SET crossControl TO vErr["crossErr"].
+        }
     }
 
     // ---- Range: bank 幅度 ----
@@ -393,7 +450,7 @@ FUNCTION rnt_step {
 
     // ---- Lateral: crossRange 连续映射到 bank 指令 ----
     LOCAL budgetSkip IS FALSE.
-    LOCAL crossNow IS p0["crossRange"].
+    LOCAL crossNow IS crossControl.
     LOCAL crossTerm IS 0.
     IF (p0["ok"]) AND attitudeOk
         AND (ABS(crossNow) > settings["lateralDeadband"]) {
@@ -513,8 +570,11 @@ FUNCTION rnt_step {
         "bankActual", far["bank"],
         "rangeToGo", p0["rangeToGo"],
         "rangeError", rangeErr,
+        "rangeErrorOld", rangeErrOld,
         "handoverMiss", p0["handoverMiss"],
-        "crossRange", p0["crossRange"],
+        "crossRange", crossControl,
+        "crossRangeOld", crossOld,
+        "velocityErrorFrame", velocityFrame,
         "handoverReady", handoverReady,
         "outsideFootprint", outOfFootprint,
         "attitudeOk", attitudeOk,

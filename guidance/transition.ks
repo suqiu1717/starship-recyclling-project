@@ -2,7 +2,7 @@
 //
 // 设计：本文件只负责衔接段本身，不把过渡逻辑放进 reentry.ks。
 // 执行顺序由调用方（测试入口或后续 main）安排：
-//   entry 在速度/高度门限处留下已锁定控制 → transition 接管 → AGL<30 km 退出。
+//   entry 在速度/高度门限处留下已锁定控制 → transition 接管 → AGL<35 km 退出。
 //
 // 制导仍调用 reentry.ks 的 rnt_step；v74 起取消“名义 AoA 斜坡到 90°”：
 // transition 直接沿用 entry 的 alphaMach/alphaDeg 调度和 alphaBias，让
@@ -11,13 +11,13 @@
 // 名字前缀 gtr_ / GTR_，日志行用 TRN，避开 reentry 的 rnt_ 和 landing 的 lts_。
 
 GLOBAL GTR_BUILD IS "".
-SET GTR_BUILD TO "2026-12-20-f".
+SET GTR_BUILD TO "2026-12-21-h".
 
 FUNCTION gtr_defaults {
     RETURN LEXICON(
         "transitionStartSpeed", 3000,
         "transitionStartAGL", 20000,
-        "transitionExitAGL", 30000,
+        "transitionExitAGL", 35000,
         "transitionGuidancePeriod", 3,
         // 过渡段独立 AoA 包线；不受 entry 的 lowMachAoaMin=40 保护约束。
         "transitionAoaMin", 0,
@@ -166,12 +166,15 @@ FUNCTION gtr_run {
     LOCAL hadAoaMin IS params:HASKEY("aoaMin").
     LOCAL hadAoaMax IS params:HASKEY("aoaMax").
     LOCAL hadLowMin IS params:HASKEY("lowMachAoaMin").
+    LOCAL hadVelFrame IS params:HASKEY("velocityErrorFrame").
     LOCAL oldAoaMin IS rntDefaults["aoaMin"].
     LOCAL oldAoaMax IS rntDefaults["aoaMax"].
     LOCAL oldLowMin IS rntDefaults["lowMachAoaMin"].
+    LOCAL oldVelFrame IS rntDefaults["velocityErrorFrame"].
     IF hadAoaMin { SET oldAoaMin TO params["aoaMin"]. }
     IF hadAoaMax { SET oldAoaMax TO params["aoaMax"]. }
     IF hadLowMin { SET oldLowMin TO params["lowMachAoaMin"]. }
+    IF hadVelFrame { SET oldVelFrame TO params["velocityErrorFrame"]. }
 
     rnt_log(
         params,
@@ -180,6 +183,7 @@ FUNCTION gtr_run {
         + " speed=" + ROUND(speedNow, 1)
         + " startAoa=" + ROUND(startAoa, 1)
         + " aoaLim=" + aoaMin + ".." + aoaMax
+        + " velFrame=1"
         + " bias=" + ROUND(RNT_ALPHA_BIAS, 1)
         + " exitAGL=" + exitAGL
         + " period=" + guidancePeriod
@@ -218,6 +222,7 @@ FUNCTION gtr_run {
             SET params["aoaMin"] TO aoaMin.
             SET params["aoaMax"] TO aoaMax.
             SET params["lowMachAoaMin"] TO aoaMin.
+            SET params["velocityErrorFrame"] TO TRUE.
             SET result TO rnt_step(params, targetContext).
             IF hadAoaMin {
                 SET params["aoaMin"] TO oldAoaMin.
@@ -233,6 +238,11 @@ FUNCTION gtr_run {
                 SET params["lowMachAoaMin"] TO oldLowMin.
             } ELSE {
                 SET params["lowMachAoaMin"] TO rntDefaults["lowMachAoaMin"].
+            }
+            IF hadVelFrame {
+                SET params["velocityErrorFrame"] TO oldVelFrame.
+            } ELSE {
+                SET params["velocityErrorFrame"] TO rntDefaults["velocityErrorFrame"].
             }
 
             // bank 仍在过渡段内混合到 targetBank；当前 flight bank 关闭。

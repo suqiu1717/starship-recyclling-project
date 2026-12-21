@@ -252,6 +252,11 @@ KSP 存档时持久化；本模块不恢复原剖面。TR 不建模推力/分级
 `aoaCmd` 当全程常数；当前控制目标不受影响。v71 起 transition 曾用它把
 未来 nominal ramp 计入 p0；v74 取消该 ramp 后 transition 不再设置，接口保留。
 
+速度基准误差（`params["velocityErrorFrame"]=TRUE`）时，`rnt_step` 把
+预测落点相对目标点的 miss 向量投影到当前空气相对水平速度方向，输出
+`rangeError`/`crossRange`；旧定义存入 `rangeErrorOld`/`crossRangeOld`。
+v79 起 lowalt 启用，v80 起 transition 也启用；entry 保持旧定义。
+
 前置依赖是重编译的 kOS-Ferram addon：
 `GameData/kOS-Addons/Ferram/kOS-AddOns-Ferram.dll`（源码在
 `GameData/kOS-Ferram/Source/`，安装/编译说明见该目录 README）。
