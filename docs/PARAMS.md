@@ -91,12 +91,12 @@ RUNPATH("0:/main/executive.ks").
 | `predictGround` | TRUE | TRUE=预测到地面撞击点；FALSE=预测到地面+handoverAGL |
 | `handoverAGL` | 600 | 交给 `guidance/landing.ks` 的高度（m AGL） |
 | `handoverMissMax` | 200 | 允许干净交接的最大预测 miss（m） |
-| `bankMin`/`bankMax` | 0 / 85 | bank 幅度包线（deg） |
+| `bankMin`/`bankMax` | 0 / 85 | bank 幅度包线（deg）；v7 RCP 对 entry 设 `0/0`，transition 内部覆盖回 `0/0` |
 | `bankInitial` | 60 | 首次进入制导的 bank 幅度（deg） |
 | `bankRate` | 5 | 每个制导周期 bank 幅度最大变化（deg） |
 | `rangeGain` | 0.00002 | 还没有 secant 历史时的首周期增益（deg/m） |
 | `rangeTol` | 2000 | range 误差死区（m） |
-| `velocityErrorFrame` | FALSE | TRUE=range/cross 用速度基准的预测落点 miss 投影；v79 起 lowalt 设 TRUE，v80 起 transition 设 TRUE，entry 仍 FALSE |
+| `velocityErrorFrame` | FALSE | TRUE=range/cross 用速度基准的预测落点 miss 投影；v7 起 RCP 对 entry 设 TRUE，lowalt/transition 内部也设 TRUE |
 | `lateralDeadband` | 5000 | crossrange 死区（m），小于它不做 cross→bank 修正 |
 | `footprintEvery` | 10 | 每 N 个周期做一次可达 range 包线检查 |
 | `alphaMach` | `LIST(0,1,5,10,20,40)` | AoA 时间表的 Mach 节点 |
@@ -107,7 +107,7 @@ RUNPATH("0:/main/executive.ks").
 | `alphaBiasSign` | 1 | +1 过冲降 AoA；-1 过冲抬 AoA（旧符号） |
 | `lowMachAoaMach` | 2.5 | 低 Mach 保护阈值（Mach） |
 | `lowMachAoaMin` | 40 | 低 Mach AoA 指令下限（deg） |
-| `handoverSpeed` | 0 | 0=关闭；速度低于该值且 AGL 高于 `handoverAGLMin` 时结束 entry |
+| `handoverSpeed` | 0 | 0=关闭；速度低于该值且 AGL 高于 `handoverAGLMin` 时结束 entry；v9 起不再要求下沉 |
 | `handoverAGLMin` | 0 | 速度交接门限的高度下限（m AGL） |
 | `handoverKeepControl` | FALSE | 速度交接时不释放控制/襟翼，交给下一阶段 |
 | `entryStartAGL` | 100000 | entry 高于该 AGL 只等待、不初始化控制；低于它才启动 |
@@ -116,12 +116,26 @@ RUNPATH("0:/main/executive.ks").
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `transitionStartSpeed` | 3000 | 交接速度上限（m/s，空气相对） |
+| `transitionStartSpeed` | 3700 | 交接速度上限（m/s，空气相对） |
 | `transitionStartAGL` | 20000 | 交接高度下限（m AGL） |
 | `transitionExitAGL` | 35000 | 退出高度（m AGL） |
 | `transitionGuidancePeriod` | 3 | 衔接段制导周期（s） |
 | `transitionAoaMin` | 0 | 过渡段独立 AoA 下限（deg） |
 | `transitionAoaMax` | 90 | 过渡段独立 AoA 上限（deg） |
+| `transitionRangeSign` | -1 | 过渡段纵向修正符号（alphaBiasSign） |
+| `transitionRangeRate` | 2 | 过渡段 alphaBias 每周期步长（deg） |
+| `transitionRangeMax` | 19 | 过渡段 alphaBias 上限（deg） |
+| `transitionRangeMin` | -10 | 过渡段 alphaBias 下限（deg） |
+| `transitionRangeInitial` | 0 | 进入过渡段时 RNT_ALPHA_BIAS 的初值（deg） |
+| `transitionYawMax` | 35 | 过渡段偏航横向修正最大偏置（deg） |
+| `transitionYawRate` | 4 | 偏航偏置每制导周期步长（deg） |
+| `transitionYawSign` | -1 | 偏航偏置方向；-1：cross>0 时向左偏航 |
+| `transitionYawInitial` | 0 | 进入过渡段时偏航偏置初值（deg） |
+| `transitionYawCrossTol` | 500 | 偏航修正的 crossRange 死区（m） |
+| `transitionDisableRoll` | FALSE (v10 A/B) | TRUE=强制 roll 输出为0 |
+| `transitionRollGain` | 0.5 | FAR bank→rollTrim 闭环增益 |
+| `transitionRollMax` | 20 | rollTrim 限幅（deg） |
+| `transitionRollSign` | -1 | bank→rollTrim 方向 |
 | `transitionBank` | 0 | 过渡段 bank 渐隐目标（deg） |
 
 v74 起 transition 不再设置 `transitionAoa`：AoA 由 entry 的 Mach 调度 +
@@ -140,6 +154,7 @@ rcp transition 模式另用 `entryAimOffset`（m，默认 0；v72/v73 曾用 +50
 | `lowAltStartAGL` | 35000 | 低空段起点（m AGL） |
 | `lowAltExitAGL` | 600 | 低空段结束（m AGL） |
 | `lowAltGuidancePeriod` | 3 | 低空段制导周期（s） |
+| `lowAltAoaRate` | 1 | 低空段 AoA 变化率（deg/s）；entry/transition 仍用 `cmdAoaRate` |
 | `lowAltAoaBase` | 90 | AoA 基线（deg） |
 | `lowAltAoaMin` | 85 | AoA 下界（deg） |
 | `lowAltAoaMax` | 90 | AoA 上界（deg） |

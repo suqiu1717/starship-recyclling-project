@@ -38,7 +38,7 @@ GLOBAL RNT_BUILD IS "".
 GLOBAL RNT_EAST IS V(0, 0, 0).
 GLOBAL RNT_EAST_TIME IS -100.
 GLOBAL RNT_LAST_BANK_CMD IS 60.
-SET RNT_BUILD TO "2026-12-21-m".
+SET RNT_BUILD TO "v10".
 
 FUNCTION rnt_defaults {
     RETURN LEXICON(
@@ -77,8 +77,8 @@ FUNCTION rnt_defaults {
         "lowMachAoaMach", 2.5,
         "lowMachAoaMin", 40,
         // 通用阶段交接门限：handoverSpeed=0 关闭；非零时在速度低于该值、
-        // AGL 高于 handoverAGLMin、且在下沉时结束 entry。具体阶段交接由
-        // 调用方决定；handoverKeepControl=TRUE 时交接时不释放控制。
+        // AGL 高于 handoverAGLMin 时结束 entry（v9 起速度交接不再要求下沉）。
+        // 具体阶段交接由调用方决定；handoverKeepControl=TRUE 时交接时不释放控制。
         "handoverSpeed", 0,
         "handoverAGLMin", 0,
         "handoverKeepControl", FALSE,
@@ -568,6 +568,7 @@ FUNCTION rnt_step {
         "bankSign", RNT_BANK_SIGN,
         "bankCmd", bankCmd,
         "bankActual", far["bank"],
+        "sideslip", far["sideslip"],
         "rangeToGo", p0["rangeToGo"],
         "rangeError", rangeErr,
         "rangeErrorOld", rangeErrOld,
@@ -921,7 +922,17 @@ FUNCTION rnt_control_step {
     IF aoaUnsigned >= settings["steerBankAoaMin"] {
         SET targetRoll TO settings["steerBankSign"] * RNT_APPLIED_BANK.
     }
-    LOCAL targetHeading IS rnt_heading_of(vRel).
+    IF cmd:HASKEY("rollTrim") {
+        SET targetRoll TO targetRoll + cmd["rollTrim"].
+    }
+    IF cmd:HASKEY("disableRoll") {
+        IF cmd["disableRoll"] { SET targetRoll TO 0. }
+    }
+    LOCAL yawOffset IS 0.
+    IF cmd:HASKEY("yawCmd") { SET yawOffset TO cmd["yawCmd"]. }
+    LOCAL targetHeading IS rnt_wrap180(
+        rnt_heading_of(vRel) + yawOffset
+    ).
 
     // kOS 的 HEADING 参数顺序是 HEADING(compass, pitch)，不是 (pitch, compass)。
     LOCAL foreDir IS HEADING(targetHeading, targetPitch).
@@ -962,6 +973,7 @@ FUNCTION rnt_control_step {
         "targetPitch", targetPitch,
         "targetRoll", targetRoll,
         "targetHeading", targetHeading,
+        "yawCmd", yawOffset,
         "currentAoA", aoaUnsigned,
         "currentBank", currentBank,
         "currentHeading", currentHeading,
@@ -1133,8 +1145,7 @@ FUNCTION rnt_run {
             LOCAL lowState IS pr_ship_state(settings).
             IF (settings["handoverSpeed"] > 0)
                 AND (SHIP:VELOCITY:SURFACE:MAG < settings["handoverSpeed"])
-                AND (lowState["agl"] > settings["handoverAGLMin"])
-                AND (lowState["verticalSpeed"] < 0) {
+                AND (lowState["agl"] > settings["handoverAGLMin"]) {
                 SET result["agl"] TO lowState["agl"].
                 SET result["verticalSpeed"] TO lowState["verticalSpeed"].
                 SET releaseReason TO "handover-speed".

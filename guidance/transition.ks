@@ -11,17 +11,37 @@
 // 名字前缀 gtr_ / GTR_，日志行用 TRN，避开 reentry 的 rnt_ 和 landing 的 lts_。
 
 GLOBAL GTR_BUILD IS "".
-SET GTR_BUILD TO "2026-12-21-h".
+SET GTR_BUILD TO "v10".
 
 FUNCTION gtr_defaults {
     RETURN LEXICON(
-        "transitionStartSpeed", 3000,
+        "transitionStartSpeed", 3700,
         "transitionStartAGL", 20000,
         "transitionExitAGL", 35000,
         "transitionGuidancePeriod", 3,
         // 过渡段独立 AoA 包线；不受 entry 的 lowMachAoaMin=40 保护约束。
         "transitionAoaMin", 0,
         "transitionAoaMax", 90,
+        // 过渡段独立纵向修正（alphaBias）：进入时从 initial 重新起算，
+        // 由 velocity 基准 rangeError 驱动，不再继承 entry 的饱和 bias。
+        "transitionRangeSign", -1,
+        "transitionRangeRate", 2,
+        "transitionRangeMax", 19,
+        "transitionRangeMin", -10,
+        "transitionRangeInitial", 0,
+        // 偏航横向修正：用侧滑/偏航修正 crossRange。
+        // yawSign=-1 表示 crossRange>0（落点在速度右侧）时向左偏航。
+        // transition 禁用 roll/bank 输出，横向只由 yaw 负责。
+        "transitionYawMax", 35,
+        "transitionYawRate", 4,
+        "transitionYawSign", -1,
+        "transitionYawInitial", 0,
+        "transitionYawCrossTol", 500,
+        // A/B：重新启用 roll，并用 FAR bankF 闭环产生 rollTrim 尝试把实际 bank 拉回0。
+        "transitionDisableRoll", FALSE,
+        "transitionRollGain", 0.5,
+        "transitionRollMax", 20,
+        "transitionRollSign", -1,
         "transitionBank", 0,
         "transitionControlPeriod", 0.05,
         "transitionMaxControlFail", 5
@@ -104,6 +124,26 @@ FUNCTION gtr_run {
     ).
     LOCAL aoaMin IS gtr_param(params, defaults, "transitionAoaMin").
     LOCAL aoaMax IS gtr_param(params, defaults, "transitionAoaMax").
+    LOCAL rangeSign IS gtr_param(params, defaults, "transitionRangeSign").
+    LOCAL rangeRate IS gtr_param(params, defaults, "transitionRangeRate").
+    LOCAL rangeMax IS gtr_param(params, defaults, "transitionRangeMax").
+    LOCAL rangeMin IS gtr_param(params, defaults, "transitionRangeMin").
+    LOCAL rangeInitial IS gtr_param(
+        params, defaults, "transitionRangeInitial"
+    ).
+    LOCAL yawMax IS gtr_param(params, defaults, "transitionYawMax").
+    LOCAL yawRate IS gtr_param(params, defaults, "transitionYawRate").
+    LOCAL yawSign IS gtr_param(params, defaults, "transitionYawSign").
+    LOCAL yawInitial IS gtr_param(params, defaults, "transitionYawInitial").
+    LOCAL yawCrossTol IS gtr_param(
+        params, defaults, "transitionYawCrossTol"
+    ).
+    LOCAL disableRoll IS gtr_param(
+        params, defaults, "transitionDisableRoll"
+    ).
+    LOCAL rollGain IS gtr_param(params, defaults, "transitionRollGain").
+    LOCAL rollMax IS gtr_param(params, defaults, "transitionRollMax").
+    LOCAL rollSign IS gtr_param(params, defaults, "transitionRollSign").
     LOCAL targetBank IS gtr_param(params, defaults, "transitionBank").
 
     LOCAL startState IS pr_ship_state(settings).
@@ -162,29 +202,67 @@ FUNCTION gtr_run {
     LOCAL controlFails IS 0.
     LOCAL guidanceCount IS 0.
     LOCAL progress IS 0.
+    LOCAL yawBias IS MAX(0 - yawMax, MIN(yawMax, yawInitial)).
     LOCAL rntDefaults IS rnt_defaults().
     LOCAL hadAoaMin IS params:HASKEY("aoaMin").
     LOCAL hadAoaMax IS params:HASKEY("aoaMax").
     LOCAL hadLowMin IS params:HASKEY("lowMachAoaMin").
     LOCAL hadVelFrame IS params:HASKEY("velocityErrorFrame").
+    LOCAL hadBiasSign IS params:HASKEY("alphaBiasSign").
+    LOCAL hadBiasRate IS params:HASKEY("alphaBiasRate").
+    LOCAL hadBiasMax IS params:HASKEY("alphaBiasMax").
+    LOCAL hadBiasMin IS params:HASKEY("alphaBiasMin").
+    LOCAL hadBankMin IS params:HASKEY("bankMin").
+    LOCAL hadBankMax IS params:HASKEY("bankMax").
+    LOCAL hadBankInit IS params:HASKEY("bankInitial").
     LOCAL oldAoaMin IS rntDefaults["aoaMin"].
     LOCAL oldAoaMax IS rntDefaults["aoaMax"].
     LOCAL oldLowMin IS rntDefaults["lowMachAoaMin"].
     LOCAL oldVelFrame IS rntDefaults["velocityErrorFrame"].
+    LOCAL oldBiasSign IS rntDefaults["alphaBiasSign"].
+    LOCAL oldBiasRate IS rntDefaults["alphaBiasRate"].
+    LOCAL oldBiasMax IS rntDefaults["alphaBiasMax"].
+    LOCAL oldBiasMin IS rntDefaults["alphaBiasMin"].
+    LOCAL oldBankMin IS rntDefaults["bankMin"].
+    LOCAL oldBankMax IS rntDefaults["bankMax"].
+    LOCAL oldBankInit IS rntDefaults["bankInitial"].
     IF hadAoaMin { SET oldAoaMin TO params["aoaMin"]. }
     IF hadAoaMax { SET oldAoaMax TO params["aoaMax"]. }
     IF hadLowMin { SET oldLowMin TO params["lowMachAoaMin"]. }
     IF hadVelFrame { SET oldVelFrame TO params["velocityErrorFrame"]. }
+    IF hadBiasSign { SET oldBiasSign TO params["alphaBiasSign"]. }
+    IF hadBiasRate { SET oldBiasRate TO params["alphaBiasRate"]. }
+    IF hadBiasMax { SET oldBiasMax TO params["alphaBiasMax"]. }
+    IF hadBiasMin { SET oldBiasMin TO params["alphaBiasMin"]. }
+    IF hadBankMin { SET oldBankMin TO params["bankMin"]. }
+    IF hadBankMax { SET oldBankMax TO params["bankMax"]. }
+    IF hadBankInit { SET oldBankInit TO params["bankInitial"]. }
+
+    // 过渡段自己的纵向修正从独立初值起算，不继承 entry 的饱和 bias。
+    SET RNT_ALPHA_BIAS TO MAX(rangeMin, MIN(rangeMax, rangeInitial)).
 
     rnt_log(
         params,
         "TRN start build=" + GTR_BUILD
         + " agl=" + ROUND(startAglNow, 1)
         + " speed=" + ROUND(speedNow, 1)
+        + " vs=" + ROUND(startState["verticalSpeed"], 1)
         + " startAoa=" + ROUND(startAoa, 1)
         + " aoaLim=" + aoaMin + ".." + aoaMax
         + " velFrame=1"
+        + " rangeSign=" + rangeSign
+        + " rangeRate=" + rangeRate
+        + " rangeLim=" + rangeMin + ".." + rangeMax
+        + " rangeInit=" + rangeInitial
         + " bias=" + ROUND(RNT_ALPHA_BIAS, 1)
+        + " yawMax=" + yawMax
+        + " yawRate=" + yawRate
+        + " yawSign=" + yawSign
+        + " yawInit=" + yawInitial
+        + " yawCrossTol=" + yawCrossTol
+        + " roll=" + rnt_bool(NOT disableRoll)
+        + " rollGain=" + rollGain
+        + " rollMax=" + rollMax
         + " exitAGL=" + exitAGL
         + " period=" + guidancePeriod
         + " armed=" + rnt_bool(RNT_CTL_READY)
@@ -222,6 +300,13 @@ FUNCTION gtr_run {
             SET params["aoaMin"] TO aoaMin.
             SET params["aoaMax"] TO aoaMax.
             SET params["lowMachAoaMin"] TO aoaMin.
+            SET params["alphaBiasSign"] TO rangeSign.
+            SET params["alphaBiasRate"] TO rangeRate.
+            SET params["alphaBiasMax"] TO rangeMax.
+            SET params["alphaBiasMin"] TO rangeMin.
+            SET params["bankMin"] TO 0.
+            SET params["bankMax"] TO 0.
+            SET params["bankInitial"] TO 0.
             SET params["velocityErrorFrame"] TO TRUE.
             SET result TO rnt_step(params, targetContext).
             IF hadAoaMin {
@@ -244,6 +329,41 @@ FUNCTION gtr_run {
             } ELSE {
                 SET params["velocityErrorFrame"] TO rntDefaults["velocityErrorFrame"].
             }
+            IF hadBiasSign {
+                SET params["alphaBiasSign"] TO oldBiasSign.
+            } ELSE {
+                SET params["alphaBiasSign"] TO rntDefaults["alphaBiasSign"].
+            }
+            IF hadBiasRate {
+                SET params["alphaBiasRate"] TO oldBiasRate.
+            } ELSE {
+                SET params["alphaBiasRate"] TO rntDefaults["alphaBiasRate"].
+            }
+            IF hadBiasMax {
+                SET params["alphaBiasMax"] TO oldBiasMax.
+            } ELSE {
+                SET params["alphaBiasMax"] TO rntDefaults["alphaBiasMax"].
+            }
+            IF hadBiasMin {
+                SET params["alphaBiasMin"] TO oldBiasMin.
+            } ELSE {
+                SET params["alphaBiasMin"] TO rntDefaults["alphaBiasMin"].
+            }
+            IF hadBankMin {
+                SET params["bankMin"] TO oldBankMin.
+            } ELSE {
+                SET params["bankMin"] TO rntDefaults["bankMin"].
+            }
+            IF hadBankMax {
+                SET params["bankMax"] TO oldBankMax.
+            } ELSE {
+                SET params["bankMax"] TO rntDefaults["bankMax"].
+            }
+            IF hadBankInit {
+                SET params["bankInitial"] TO oldBankInit.
+            } ELSE {
+                SET params["bankInitial"] TO rntDefaults["bankInitial"].
+            }
 
             // bank 仍在过渡段内混合到 targetBank；当前 flight bank 关闭。
             LOCAL bankGuidance IS result["bankCmd"].
@@ -251,6 +371,35 @@ FUNCTION gtr_run {
                 + progress * targetBank.
             SET result["targetBank"] TO result["bankCmd"].
             SET RNT_LAST_BANK_CMD TO result["bankCmd"].
+
+            // 偏航横向修正：crossRange>0（预测落点在速度右侧）时向左偏航，
+            // crossRange<0 时向右偏航；yawSign=-1 是这一映射的默认符号，
+            // 若实际侧滑/横向响应方向相反，翻 transitionYawSign 做 A/B。
+            // 偏航目标通过 yawCmd 交给 rnt_control_step 加到速度航向上。
+            IF result["valid"] {
+                IF result["crossRange"] > yawCrossTol {
+                    SET yawBias TO MAX(
+                        0 - yawMax, yawBias + yawSign * yawRate
+                    ).
+                } ELSE IF result["crossRange"] < 0 - yawCrossTol {
+                    SET yawBias TO MIN(
+                        yawMax, yawBias - yawSign * yawRate
+                    ).
+                }
+            }
+            LOCAL yawCmdNow IS yawBias.
+            SET result["yawCmd"] TO yawCmdNow.
+            SET result["disableRoll"] TO disableRoll.
+            // 用当前 FAR bankF 做小闭环：bankF>0 时给负 rollTrim，反之给正；
+            // 目标是把实际 bankF 拉回0。rollSign=-1 为默认方向映射。
+            LOCAL rollTrimNow IS MAX(
+                0 - rollMax,
+                MIN(rollMax, rollSign * rollGain * result["bankActual"])
+            ).
+            SET result["rollTrim"] TO rollTrimNow.
+            SET result["targetHeading"] TO rnt_wrap180(
+                result["targetHeading"] + yawCmdNow
+            ).
 
             SET nextGuid TO TIME:SECONDS + guidancePeriod.
             SET nextCtl TO TIME:SECONDS.
@@ -265,7 +414,11 @@ FUNCTION gtr_run {
                 + " aoaF=" + ROUND(result["aoa"], 1)
                 + " bankF=" + ROUND(result["bankActual"], 1)
                 + " bias=" + ROUND(result["aoaBias"], 1)
+                + " yaw=" + ROUND(yawCmdNow, 1)
+                + " aos=" + ROUND(result["sideslip"], 1)
+                + " rtrim=" + ROUND(rollTrimNow, 1)
                 + " rangeErr=" + ROUND(result["rangeError"], 0)
+                + " cross=" + ROUND(result["crossRange"], 0)
                 + " valid=" + rnt_bool(result["valid"])
                 + " reason='" + result["reason"] + "'".
             PRINT hud.

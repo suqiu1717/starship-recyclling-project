@@ -255,7 +255,8 @@ KSP 存档时持久化；本模块不恢复原剖面。TR 不建模推力/分级
 速度基准误差（`params["velocityErrorFrame"]=TRUE`）时，`rnt_step` 把
 预测落点相对目标点的 miss 向量投影到当前空气相对水平速度方向，输出
 `rangeError`/`crossRange`；旧定义存入 `rangeErrorOld`/`crossRangeOld`。
-v79 起 lowalt 启用，v80 起 transition 也启用；entry 保持旧定义。
+v6 起 entry、transition 和 lowalt 全部启用速度基准；RCP 直接对 entry 设
+`velocityErrorFrame=TRUE`。
 
 前置依赖是重编译的 kOS-Ferram addon：
 `GameData/kOS-Addons/Ferram/kOS-AddOns-Ferram.dll`（源码在

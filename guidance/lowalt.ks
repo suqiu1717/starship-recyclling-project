@@ -13,13 +13,15 @@
 // 名字前缀 lat_ / LAT_，避开 rnt_/lts_/gtr_。
 
 GLOBAL LAT_BUILD IS "".
-SET LAT_BUILD TO "2026-12-21-b".
+SET LAT_BUILD TO "v10".
 
 FUNCTION lat_defaults {
     RETURN LEXICON(
         "latStartAGL", 35000,
         "latExitAGL", 600,
         "latGuidancePeriod", 3,
+        // lowalt 入口 AoA 拉起/调节速率（度/秒）；v8 从5降到1。
+        "lowAltAoaRate", 1,
         "latAoaBase", 90,
         "latAoaMin", 85,
         "latAoaMax", 90,
@@ -51,6 +53,7 @@ FUNCTION lat_run {
     LOCAL startAGL IS lat_param(params, defaults, "latStartAGL").
     LOCAL exitAGL IS lat_param(params, defaults, "latExitAGL").
     LOCAL guidancePeriod IS lat_param(params, defaults, "latGuidancePeriod").
+    LOCAL aoaRate IS lat_param(params, defaults, "lowAltAoaRate").
     LOCAL aoaBase IS lat_param(params, defaults, "latAoaBase").
     LOCAL aoaMin IS lat_param(params, defaults, "latAoaMin").
     LOCAL aoaMax IS lat_param(params, defaults, "latAoaMax").
@@ -93,6 +96,7 @@ FUNCTION lat_run {
     SET settings["aoaMax"] TO aoaMax.
     SET settings["bankMin"] TO 0.
     SET settings["bankMax"] TO bankMax.
+    SET settings["cmdAoaRate"] TO aoaRate.
     SET settings["steerBankAoaMin"] TO MIN(80, aoaMin).
 
     LOCAL far0 IS pr_far_state().
@@ -148,6 +152,7 @@ FUNCTION lat_run {
         + " agl=" + ROUND(startAglNow, 1)
         + " startAoa=" + ROUND(startAoa, 1)
         + " aoaBand=" + aoaMin + ".." + aoaMax
+        + " aoaRate=" + aoaRate
         + " velFrame=1"
         + " bankMax=" + bankMax
         + " crossGain=" + crossGain

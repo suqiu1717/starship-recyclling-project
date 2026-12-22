@@ -166,7 +166,8 @@ v62 诊断（同工况）：
 - 高 Mach AoA 上限：`aoaMax`（v66 取 85°、v67 取 89°、v68 取 90°）。
 - 低 Mach 保护：`lowMachAoaMach`（默认 2.5）、`lowMachAoaMin`（默认 40°）；
   Mach 低于阈值时 AoA 指令不低于该下限。
-- 通用交接：`handoverSpeed`、`handoverAGLMin`、`handoverKeepControl`
+- 通用交接：`handoverSpeed`、`handoverAGLMin`、`handoverKeepControl`；v9 起速度
+  交接取消了 `verticalSpeed<0` 条件，只要求速度门限和 AGL 下限
   （entry 只负责在门限处结束并可选不释放控制；衔接段参数见
   `guidance/transition.ks`）。
 - 制导/横向：`lateralDeadband`、`crossBankGain`、`rangeGain`、`bankRate` 等
@@ -223,12 +224,38 @@ v62 诊断（同工况）：
   settings 也同步使用过渡段包线。
 - **速度基准**：v80 起 transition 调用 `rnt_step` 时设置
   `velocityErrorFrame=TRUE`，`rangeError/crossRange` 改用预测落点相对目标、
-  沿当前空气相对水平速度方向的 miss 投影；调用后恢复。entry 仍为旧基准。
+  沿当前空气相对水平速度方向的 miss 投影；调用后恢复。v6 起 RCP 对 entry
+  也设置 `velocityErrorFrame=TRUE`。
+- **独立纵向修正**：transition 使用自己的 `transitionRangeSign/
+  Rate/Max/Min`，进入时把 `RNT_ALPHA_BIAS` 重置为
+  `transitionRangeInitial=0`；不再继承 entry 的饱和 bias。该 alphaBias 在
+  bank 关闭时是过渡段射程/落点的主纵向修正，由速度基准 `rangeError` 驱动。
+  v6 起 `transitionRangeMax=19`、`transitionRangeRate=2`，回到偏航有效的
+  AoA/权限区间。
+- **偏航横向修正（v2 起，v6 收回幅度）**：
+  `transitionYawMax=35°`、`transitionYawRate=4°/制导周期`、
+  `transitionYawSign=-1`。预测横向误差
+  `crossRange>transitionYawCrossTol` 时向左偏航，`crossRange` 为负时向右偏航；
+  `transitionYawSign=-1` 是默认方向映射，若实际侧滑/横向响应相反，翻符号做 A/B。
+  `rnt_control_step` 通过 `cmd["yawCmd"]` 把偏航偏置加到速度水平航向；
+  `aos` 是 FAR 侧滑，用于观察偏航是否真的产生侧滑。
+- **roll 禁用（v5）**：`transitionDisableRoll=TRUE`，transition 设置
+  `cmd["disableRoll"]=TRUE`，控制端强制 `targetRoll=0`。实际 FAR bankF 仍可能
+  随偏航侧滑变化，但不再由 transition 的 roll 指令驱动。
+- **v10 roll 闭环 A/B**：`transitionDisableRoll=FALSE`，用当前 FAR `bankActual`
+  计算 `rollTrim=clamp(rollSign*rollGain*bankActual, ±rollMax)`，控制端将
+  `rollTrim` 加到 `targetRoll`；默认 `rollGain=0.5`、`rollMax=20°`、
+  `rollSign=-1`。目的是尝试把实际 bankF 拉回0，验证 roll 是否能对抗偏航侧滑
+  诱导的 bank；`TRN` 行增加 `rtrim=`。
+- **entry 横向权限（v6 试验，v7 收回）**：v6 曾给 entry `bankMax=5°` 并启用速度
+  基准，但 bank 未饱和时 alphaBias 的纵向修正被门控，entry 射程控制失效。
+  v7 entry 保留速度基准，横向 bank 收回为 `bankMax=0`；transition 调用
+  `rnt_step` 时仍覆盖 `bankMin/Max/Initial=0`，lowalt 继续使用自己的20°。
 - **瞄准**：v74 起 `entryAimOffset=0`，entry 和 transition 都直接瞄准真实 pad；
   v72/v73 的 +50/+70 km 虚拟瞄准偏移不再默认使用。
 - **控制权**：entry 的 `handoverKeepControl` 避免 transition 开始时的
   释放/重新展开襟翼瞬态；transition 退出时统一 release。
-- **日志**：`TRN start ... build=2026-12-21-h ... velFrame=1`、`TRN t=... p=... cmd=...`
+- **日志**：`TRN start ... build=v10 ... velFrame=1 ... roll=1 ...`、`TRN t=... p=... cmd=...`
   和 `TRN done reason=...`；`p` 现在只表示 bank 渐隐进度，不再是 AoA ramp。
   RCP 参数行输出 `gtrBuild=`。
 - **当前没有 terminal 阶段**：35 km 后由未来的 terminal 接管；entry 正常
@@ -318,10 +345,13 @@ AoA 下限卡住射程，旧符号下“欠射降 AoA”在低 Mach 段可能不
   实测 bank/roll 响应。
 - **制导周期**：3 s；控制周期 0.05 s。预测器用 AoA 90°基线 + 独立包线，
   bank 预测的射程控制关闭（bankMax=0）；bank 只作为 lowalt 横向指令。
+- **AoA 速率（v8）**：lowalt 自己的 `cmdAoaRate` 覆盖为 `lowAltAoaRate=1°/s`，
+  不改 entry/transition 的全局 `cmdAoaRate=5°/s`。v7 低空段入口约7秒从67°拉到
+  88.5°，过快；v8 放慢到1°/s。
 - **误差基准**：v79 起 lowalt 设置 `velocityErrorFrame=TRUE`。`rangeError`/`crossRange`
   改为预测落点相对目标的 miss 向量在当前空气相对水平速度方向上的投影：
   `rangeErr=miss·vHat`（正=目标前方）、`crossErr=miss·sHat`（正=速度右侧）。
-  旧定义保存在 `rangeErrorOld`/`crossRangeOld`；entry/transition 默认仍为旧定义。
+  旧定义保存在 `rangeErrorOld`/`crossRangeOld`；v6 起 entry 也使用速度基准。
 - **RCP**：默认 `RCP_MODE="lowalt"`；若启动时高于35 km，先用 transition 模式
   带到35 km 再进入 lowalt；若当前已≤35 km，直接 lowalt。启动等待日志为
   `LAT waiting...`，开始为 `LAT start ...`，退出为 `LAT done reason=lowalt-exit`。

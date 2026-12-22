@@ -1,5 +1,7 @@
 # Starship / Super Heavy 回收飞控（kOS）
 
+**当前版本：v10**
+
 基于 kOS 的 Starship 再入、低空接近与末段着陆飞控脚本。目标环境为
 KSP 1.12.5 + kOS 1.5.1 + FAR，开发与验证环境为 RSS Earth。
 
@@ -11,9 +13,9 @@ KSP 1.12.5 + kOS 1.5.1 + FAR，开发与验证环境为 RSS Earth。
 
 | 阶段 | 文件 | 当前状态 |
 |---|---|---|
-| 再入 | `guidance/reentry.ks` | 预测-校正 + `LOCK STEERING` 姿态控制；AGL<100 km 时启动；完整 entry→transition 流程可用；误差仍使用旧“当前→目标”基准 |
-| 过渡 | `guidance/transition.ks` | entry 后衔接段；AGL<35 km 退出；独立 AoA 包线 0..90°；v80 起使用速度基准误差；bank 关闭，未接 terminal；v80 待飞行验证 |
-| 低空 | `guidance/lowalt.ks` | 35 km→600 m 独立低空段；AoA 基线 90°、包线 85..90°；速度基准误差；roll/bank 横向通道；独立控制在 600 m 释放；不自动接 landing |
+| 再入 | `guidance/reentry.ks` | 预测-校正 + `LOCK STEERING` 姿态控制；AGL<100 km 时启动；完整 entry→transition 流程可用；v7 起误差使用速度基准，entry 横向 bank 收回为0 |
+| 过渡 | `guidance/transition.ks` | entry 后衔接段；v9 速度交接改为 speed<3700 即触发（已取消 `verticalSpeed<0` 条件）、AGL<35 km 退出；独立 AoA 包线 0..90°；速度基准误差；独立纵向 alphaBias（从0起算，上限19°）；偏航横向修正（上限35°）；v10 A/B 重新启用 roll，并用 FAR bankF 闭环 trim 尝试把实际 roll 拉回0；未接 terminal；待飞行验证 |
+| 低空 | `guidance/lowalt.ks` | 35 km→600 m 独立低空段；AoA 基线 90°、包线 85..90°；v8 AoA 变化率降到1°/s；速度基准误差；roll/bank 横向通道；独立控制在 600 m 释放；不自动接 landing |
 | 末段着陆 | `guidance/landing.ks` | 翻转 + 垂直速度/水平位置 PD + 末端着陆；可由 `boot/ltslanding.ks` 启动 |
 | 顶层状态机 | `main/` | 未实现，目前为空 |
 | boostback / entry burn | — | 未实现 |
@@ -23,10 +25,10 @@ KSP 1.12.5 + kOS 1.5.1 + FAR，开发与验证环境为 RSS Earth。
 
 | 文件 | 构建标记 |
 |---|---|
-| `guidance/reentry.ks` | `RNT_BUILD = 2026-12-21-m` |
-| `guidance/transition.ks` | `GTR_BUILD = 2026-12-21-h` |
-| `guidance/lowalt.ks` | `LAT_BUILD = 2026-12-21-b` |
-| `tools/tests/rcp.ks` | `RCP_BUILD = v80-2026-12-21` |
+| `guidance/reentry.ks` | `RNT_BUILD = v10` |
+| `guidance/transition.ks` | `GTR_BUILD = v10` |
+| `guidance/lowalt.ks` | `LAT_BUILD = v10` |
+| `tools/tests/rcp.ks` | `RCP_BUILD = v10` |
 
 运行时启动日志中的 `ctlBuild=` / `gtrBuild=` / `latBuild=` 应与上述构建标记一致。
 `RUNONCEPATH` 不会自动重载脚本，修改 `.ks` 后需要执行 `REBOOT.`。
@@ -124,19 +126,42 @@ rnt_step（预测-校正）
 - 进入控制时自动展开 SEP 襟翼；退出时恢复原 `deploy/ignore*` 状态。
 - 当前 `steerBankAoaMin=80`：AoA<80° 时 `targetRoll=0`，AoA≥80° 才允许把
   预测器 bank 转为滚转。
+- entry 使用速度基准误差，但横向 bank 权限收回为0：
+  `bankMin=0`、`bankMax=0°`、`bankInitial=0`；transition 在自己的预测调用中
+  也保持 bank=0，lowalt 继续使用自己的 `lowAltBankMax=20°`。
 - entry 默认在 AGL<100 km 才开始响应并初始化控制。
 - 正常再入流程在 600 m 释放；也可以通过通用交接参数
   `handoverSpeed` / `handoverAGLMin` / `handoverKeepControl` 交给下一阶段。
+- v9 起速度交接不再要求 `verticalSpeed < 0`：只要 speed 低于 `handoverSpeed`
+  且 AGL 高于 `handoverAGLMin` 就交接；这是为了验证 3700 m/s 时 transition/yaw
+  能否在仍上升阶段接管。
 
 ### 过渡段
 
 `guidance/transition.ks` 位于 entry 和低空段之间：
 
-- transition 起点由入口速度/高度门限触发，当前 RCP 使用 speed<3000 且
+- transition 起点由入口速度/高度门限触发，v7 RCP 使用 speed<3700 且
   AGL>20 km；entry 的兜底交接高度跟随 `transitionExitAGL`；
 - 独立 AoA 包线为 `transitionAoaMin=0`..`transitionAoaMax=90`，覆盖 entry 参数
   后恢复；
-- v80 起 `velocityErrorFrame=TRUE`，过渡段使用速度基准误差；
+- `velocityErrorFrame=TRUE`，过渡段使用速度基准误差；
+- 过渡段有独立纵向修正：`transitionRangeSign=-1`、
+  `transitionRangeRate=2`、`transitionRangeMax=19`、`transitionRangeMin=-10`，
+  进入时把 `RNT_ALPHA_BIAS` 重置为 `transitionRangeInitial=0`，不再继承
+  entry 的饱和 bias；该 alphaBias 由速度基准 `rangeError` 驱动；
+- v2 起增加偏航横向修正：`crossRange` 通过 `yawCmd` 加到速度水平航向，
+  用偏航/侧滑修正横向落点误差。v6 收回幅度：`transitionYawMax=35°`、
+  `transitionYawRate=4°/周期`、`transitionYawSign=-1`、`transitionYawInitial=0`、
+  `transitionYawCrossTol=500`。`transitionYawSign=-1` 表示
+  `crossRange>0`（落点在速度右侧）时向左偏航；若实际横向响应方向相反，
+  用 `transitionYawSign` 做 A/B；
+- v5 起曾用 `transitionDisableRoll=TRUE` 禁止 roll 输出；实际 FAR bankF 仍会
+  由偏航侧滑产生；
+- v10 A/B：`transitionDisableRoll=FALSE`，新增 FAR bank 闭环 rollTrim：
+  `transitionRollGain=0.5`、`transitionRollMax=20°`、`transitionRollSign=-1`；
+  `rollTrim = clamp(rollSign * gain * bankActual, ±rollMax)`，控制环把
+  rollTrim 加到 targetRoll，尝试把实际 bankF 拉回0。该版本用于试验，roll 权限
+  和 yaw 耦合需实测；
 - bank 仍按高度进度混合到 `transitionBank=0°`；当前 flight 配置 bank 关闭；
 - AGL<35 km 退出并释放，当前没有 terminal/landing 接管。
 
@@ -146,6 +171,7 @@ rnt_step（预测-校正）
 
 - 自己执行 `rnt_control_init` / `rnt_control_release`，不依赖 transition 的控制会话；
 - AoA 基线 90°、包线 85..90°；
+- v8 起 lowalt 专用 AoA 变化率 `lowAltAoaRate=1°/s`，避免入口快速拉起；
 - 制导周期 3 s，控制周期默认 0.05 s；
 - 纵向：预测落点的 `rangeError` 通过 alphaBias/AoA（俯仰）修正；
 - 横向：`crossRange` 通过 roll/bank 修正，`bankMax=20°`、`crossGain=-0.001`；
@@ -155,8 +181,7 @@ rnt_step（预测-校正）
 
 这是当前版本需要特别注意的地方：
 
-- **entry** 仍使用旧基准：误差基于“当前飞船→目标”大圆方向；
-- **transition（v80 起）和 lowalt（v79 起）** 使用速度基准：
+- v6 起 **entry、transition 和 lowalt 全部使用速度基准**：
 
 ```text
 e = 预测落点 - 目标点
@@ -167,8 +192,8 @@ rangeError = e · vHat    # 正=预测落点在速度方向越过目标
 crossRange = e · sHat    # 正=预测落点在速度方向右侧
 ```
 
-因此在 entry→transition 交接时，range/cross 的数值基准会发生变化，可能有
-不连续的跳变，这是预期行为。水平速度太小时会退回使用“当前→目标”方位。
+entry/transition/lowalt 使用同一速度基准，交接处不再因基准切换出现
+`rangeErr/cross` 定义跳变。水平速度太小时会退回使用“当前→目标”方位。
 
 ### 末段着陆
 
@@ -202,14 +227,14 @@ crossRange = e · sHat    # 正=预测落点在速度方向右侧
   尚未实现。
 - **没有自动接 landing**：低空段在 600 m 释放；末端 landing 需要单独启动。
 - **roll/bank 横向权限很弱**：历史诊断（v62）表明当前构型中 roll 基本不能改变
-  总升力方向；v79 低空段实测 `bankCmd≈-20°` 时 FAR `bankF≈0`，横向误差仍约
+  总升力方向；低空段实测 `bankCmd≈-20°` 时 FAR `bankF≈0`，横向误差仍约
   18 km。速度基准只是让误差定义正确，并没有让 roll 生效。
 - **高 AoA bank 异常**：低空段在 `aoaF≈87.7°` 时曾出现 `bankF≈179°`，随后在
   较低 AoA 恢复；高 AoA 下 Euler roll 与 FAR bank 的关系尚未解决。
-- **低空段纵向尚未完全闭合**：v79 飞行结束预测 `rangeErr≈-7.5 km`，
+- **低空段纵向尚未完全闭合**：飞行结束预测 `rangeErr≈-7.5 km`，
   `alphaBias=-10` 饱和，AoA 到达 85° 下限；射程控制权限仍需调整。
-- **entry 与 transition/lowalt 误差基准不同**：交接处不连续；entry 暂未切换到
-  速度基准。
+- **entry 横向权限已收回**：当前 entry 保持 `bankMax=0°`，横向仍由 transition
+  的偏航和 lowalt 的 bank 通道处理；transition 的 v10 rollTrim 是 A/B 试验。
 - `main/`、boostback、entry burn 未实现；`signCalibrated` 已停用。
 - 当前配置 `steerBankAoaMin=80` 时，低 AoA 预测器 bank 指令按设计被忽略；
   RCP flight 配置的 bank 关闭，低空段才有自己的 bank 指令。
