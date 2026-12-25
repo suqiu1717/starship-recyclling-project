@@ -72,7 +72,7 @@ rnt_run
 RUNPATH("0:/tools/tests/rcp.ks").
 ```
 
-`RCP_MODE` 取 `"hold"` / `"flight"` / `"transition"` / `"lowalt"`。日志写 `0:/logs/rcp.log`。
+`RCP_MODE` 取 `"hold"` / `"flight"` / `"highalt"` / `"lowalt"`。日志写 `0:/logs/rcp.log`。
 启动行的 `ctlBuild=` 是 `guidance/reentry.ks` 的构建号（诊断 `RUNONCEPATH`
 是否加载旧版）；`build=` 是探针自己的。
 
@@ -169,7 +169,7 @@ v62 诊断（同工况）：
 - 通用交接：`handoverSpeed`、`handoverAGLMin`、`handoverKeepControl`；v9 起速度
   交接取消了 `verticalSpeed<0` 条件，只要求速度门限和 AGL 下限
   （entry 只负责在门限处结束并可选不释放控制；衔接段参数见
-  `guidance/transition.ks`）。
+  `guidance/highalt.ks`）。
 - 制导/横向：`lateralDeadband`、`crossBankGain`、`rangeGain`、`bankRate` 等
   仍由 `rnt_step` 使用。
 - 旧 PID/直接输出键（`pitchKp/Ki/Kd`、`rollSign`、`pitchMin/Max`、
@@ -199,19 +199,19 @@ v62 诊断（同工况）：
 - 释放后 `WAIT 0.2` 并回读；`stuck>0` 会在日志里报告。
 - landing 直接写 `ModuleSEPControlSurface`；必须等 release 完成后再启动 landing。
 
-## entry→transition 衔接段（`guidance/transition.ks`，v69 起，v74 改目标策略）
+## entry→高空段（`guidance/highalt.ks`，v18 起改名）
 
 - **阶段位置**：entry 结束后到 terminal 前；过渡逻辑和参数全部在新文件
-  `guidance/transition.ks`，不再放进 `reentry.ks`。
+  `guidance/highalt.ks`，不再放进 `reentry.ks`。
 - **进入**：entry 在 AGL<`entryStartAGL`（默认100 km）后才初始化控制；
   高于该高度只等待。entry 在速度 < 3000 m/s 且 AGL > 20 km 时结束；由调用方
-  （当前 rcp 的 `transition` 模式）把控制交给 `gtr_run`。若
+  （当前 rcp 的 `highalt` 模式）把控制交给 `hat_run`。若
   `handoverKeepControl=TRUE`，entry 不释放控制/襟翼，transition 复用已有
   `LOCK STEERING` 会话；独立启动时 transition 自己 init。
-- **退出**：AGL < `transitionExitAGL`（v77 起 35 km）退出并释放，返回
-  `transition-exit`；本次没有 terminal/landing，后续 terminal 由 35 km
-  以下接管。entry 的兜底交接高度也跟随 exitAGL，避免 speed 门未触发时
-  entry 直接飞过终止高度。
+- **退出**：v18 起高空段在 AGL<55 km 接管，速度条件取消；v19 起固定到
+  AGL<25 km（`transitionHandoverMinAGL=25000`）才交给 lowalt，不再按
+  `rangeError` 提前交接；返回 `transition-exit`。entry 的兜底交接高度跟随
+  highalt 起点，避免 speed 门取消后 entry 直接飞过接管高度。
 - **制导**：`transitionGuidancePeriod=3` s；仍调用 `rnt_step`。
   **v74 起取消名义 AoA 斜坡到 90°**：不再改写 `alphaMach/alphaDeg`，也不再
   设置 `alphaProfile`；transition 直接沿用 entry 的 Mach 调度 + `alphaBias`，
@@ -230,8 +230,8 @@ v62 诊断（同工况）：
   Rate/Max/Min`，进入时把 `RNT_ALPHA_BIAS` 重置为
   `transitionRangeInitial=0`；不再继承 entry 的饱和 bias。该 alphaBias 在
   bank 关闭时是过渡段射程/落点的主纵向修正，由速度基准 `rangeError` 驱动。
-  v6 起 `transitionRangeMax=19`、`transitionRangeRate=2`，回到偏航有效的
-  AoA/权限区间。
+  v16 试过 `transitionRangeMax=30`，导致高 AoA/姿态翻转；v17 回退到
+  `transitionRangeMax=19`、`transitionRangeRate=2`。
 - **偏航横向修正（v2 起，v6 收回幅度）**：
   `transitionYawMax=35°`、`transitionYawRate=4°/制导周期`、
   `transitionYawSign=-1`。预测横向误差
@@ -242,11 +242,18 @@ v62 诊断（同工况）：
 - **roll 禁用（v5）**：`transitionDisableRoll=TRUE`，transition 设置
   `cmd["disableRoll"]=TRUE`，控制端强制 `targetRoll=0`。实际 FAR bankF 仍可能
   随偏航侧滑变化，但不再由 transition 的 roll 指令驱动。
-- **v10 roll 闭环 A/B**：`transitionDisableRoll=FALSE`，用当前 FAR `bankActual`
+- **rollTrim A/B（v17 按 v14 恢复）**：v10/v11 的 FAR bank 闭环 rollTrim 没有把
+  bankF 拉回0；v16 曾停用 rollTrim 并把 rangeMax 提到30，结果更差；v17 恢复
+  `transitionDisableRoll=FALSE`、`transitionRollGain=0.5`，只保留控制交接
+  连续性。历史：v10 roll 闭环 A/B 使用 `transitionDisableRoll=FALSE`，用当前 FAR `bankActual`
   计算 `rollTrim=clamp(rollSign*rollGain*bankActual, ±rollMax)`，控制端将
   `rollTrim` 加到 `targetRoll`；默认 `rollGain=0.5`、`rollMax=20°`、
-  `rollSign=-1`。目的是尝试把实际 bankF 拉回0，验证 roll 是否能对抗偏航侧滑
-  诱导的 bank；`TRN` 行增加 `rtrim=`。
+  `rollSign=-1`。v11 将 `rollSign` 翻为 `+1` 做方向 A/B。目的是尝试把实际
+  bankF 拉回0，验证 roll 是否能对抗偏航侧滑诱导的 bank；`TRN` 行增加
+  `rtrim=`。
+- **roll0 速度参考（v13）**：`transitionRollVelocityRef=TRUE`。控制端使用
+  `vRel` 作为 `rollAxis`，`topRef=VXCL(vRel, UP)`；`roll=0` 时顶部对齐速度
+  坐标系，而不是原先的当地水平投影。entry/lowalt 的 roll 参考不变。
 - **entry 横向权限（v6 试验，v7 收回）**：v6 曾给 entry `bankMax=5°` 并启用速度
   基准，但 bank 未饱和时 alphaBias 的纵向修正被门控，entry 射程控制失效。
   v7 entry 保留速度基准，横向 bank 收回为 `bankMax=0`；transition 调用
@@ -255,9 +262,8 @@ v62 诊断（同工况）：
   v72/v73 的 +50/+70 km 虚拟瞄准偏移不再默认使用。
 - **控制权**：entry 的 `handoverKeepControl` 避免 transition 开始时的
   释放/重新展开襟翼瞬态；transition 退出时统一 release。
-- **日志**：`TRN start ... build=v10 ... velFrame=1 ... roll=1 ...`、`TRN t=... p=... cmd=...`
-  和 `TRN done reason=...`；`p` 现在只表示 bank 渐隐进度，不再是 AoA ramp。
-  RCP 参数行输出 `gtrBuild=`。
+- **日志**：`HAT start ... build=HAT_BUILD ...`、`HAT t=... p=... cmd=...`
+  和 `HAT done reason=...`；RCP 参数行输出 `hatBuild=`。
 - **当前没有 terminal 阶段**：35 km 后由未来的 terminal 接管；entry 正常
   600 m handover 只在非 transition 流程中触发。
 
@@ -289,7 +295,7 @@ AGL46→35 km）9 个样本 FAR bank≈180°，而 bank 目标为0，属于新�
 
 v72 增加 entry 瞄准偏移：rcp 在 `entryAimOffset` 下，沿“当前飞船→pad”
 的初始方位把 entry 的 targetContext 向 pad 外延伸；transition 仍以真实
-pad 为目标。`gtr_offset_target` 放在 `guidance/transition.ks`，entry 本身
+pad 为目标。`hat_offset_target` 放在 `guidance/highalt.ks`，entry 本身
 仍只接收 targetContext。
 
 v72（offset=+50 km；起点 AGL125.3km；交接 AGL63.0km/speed2999.2）：
@@ -334,10 +340,12 @@ AoA 下限卡住射程，旧符号下“欠射降 AoA”在低 Mach 段可能不
 
 ## 低空段 `guidance/lowalt.ks`（v78 起，v79 速度基准）
 
-- **阶段位置**：35 km（transition 退出）→ 600 m（landing 预点火前）；
+- **阶段位置**：25 km（highalt 退出）→ 600 m（landing 预点火前）；
   本版只测到 600 m，不调用 landing。
-- **独立控制**：lowalt 自己 `rnt_control_init`/`rnt_control_release`；
-  transition 在 35 km 已 release。
+- **控制交接**：lowalt 默认自己 `rnt_control_init`/`rnt_control_release`；v16 起
+  如果 transition 退出时保留控制（`transitionKeepControl=TRUE`），lowalt 检测到
+  `RNT_CTL_READY` 后直接复用，不再 release→init；
+  highalt 在 25 km 已 release；v16 起可保留控制给 lowalt 复用。
 - **AoA**：基线90°、包线85..90°；通过 `alphaBias`（俯仰/AoA 通道）修正
   预测落点 rangeErr。`lowAltAoaBase=90`、`lowAltAoaMin=85`、`lowAltAoaMax=90`。
 - **横向**：`crossRange → bank/roll`，`crossGain=-0.001`、`bankMax=20°`，
@@ -352,8 +360,8 @@ AoA 下限卡住射程，旧符号下“欠射降 AoA”在低 Mach 段可能不
   改为预测落点相对目标的 miss 向量在当前空气相对水平速度方向上的投影：
   `rangeErr=miss·vHat`（正=目标前方）、`crossErr=miss·sHat`（正=速度右侧）。
   旧定义保存在 `rangeErrorOld`/`crossRangeOld`；v6 起 entry 也使用速度基准。
-- **RCP**：默认 `RCP_MODE="lowalt"`；若启动时高于35 km，先用 transition 模式
-  带到35 km 再进入 lowalt；若当前已≤35 km，直接 lowalt。启动等待日志为
+- **RCP**：默认 `RCP_MODE="lowalt"`；若启动时高于25 km，先用 entry→highalt
+  到25 km 再进入 lowalt；若当前已≤25 km，直接 lowalt。启动等待日志为
   `LAT waiting...`，开始为 `LAT start ...`，退出为 `LAT done reason=lowalt-exit`。
 - **交接**：退出时 600 m release；landing 后续再接，当前不点火。
 

@@ -9,7 +9,7 @@
 0:/
 ├─ boot/                 # 启动/入口：扁平，每 CPU/任务一个（当前 ltslanding.ks）
 ├─ main/                 # 主程序：状态机、调度、安全/中止
-├─ guidance/             # 飞控阶段：landing.ks（翻转+末段）、reentry.ks（再入预测-校正）、transition.ks（entry 后衔接）、lowalt.ks（35km→600m）
+├─ guidance/             # 飞控阶段：landing.ks（翻转+末段）、reentry.ks（再入预测-校正）、highalt.ks（高空段）、lowalt.ks（35km→600m）
 ├─ predict/              # 预测：统一接口 + TR 封装 + 3DOF/FAR 积分器
 ├─ lib/                  # 公共库：无加载副作用的函数/常量
 ├─ data/                 # 测量值/预设/站点/气动表（不是可调参数）
@@ -25,7 +25,7 @@
 |---|---|---|
 | `boot/` | 每个 CPU/任务一个入口：`GLOBAL <PROFILE>_PARAMS IS LEXICON(...)`、钩子函数、`RUNPATH` 到主程序（当前 `boot/ltslanding.ks`） | 飞控逻辑、共享参数文件、子目录 |
 | `main/` | 顶层状态机（等待分离→boostback→entry→aero→terminal→结束）、阶段结果处理、中止/兜底 | 具体制导算法、发动机/几何细节 |
-| `guidance/` | 每个飞行阶段的闭环控制（`landing.ks` 翻转+末段，`reentry.ks` 再入预测-校正+姿态闭环，`transition.ks` entry 后衔接段，`lowalt.ks` 35km→600m 低空段），入参为 `params`，返回结果 | 参数定义、公共数学、预测器实现 |
+| `guidance/` | 每个飞行阶段的闭环控制（`landing.ks` 翻转+末段，`reentry.ks` 再入预测-校正+姿态闭环，`highalt.ks` 高空段，`lowalt.ks` 35km→600m 低空段），入参为 `params`，返回结果 | 参数定义、公共数学、预测器实现 |
 | `predict/` | 统一预测接口；解析解、积分器、可选 addon 封装都实现同一接口 | 直接锁油门/姿态、阶段调度 |
 | `lib/` | 数学、轨道/地理、发动机/部件、控制、HUD/日志等无状态工具 | 飞船参数、任务阶段状态、加载时查询 `SHIP` |
 | `data/` | 探针标定结果、站点坐标、气动表、下降剖面等**数据** | 可调飞行参数（归 boot）、代码逻辑 |
@@ -58,7 +58,7 @@
 - **新脚本文件名用短角色前缀**，不要把描述和版本号堆进文件名：例如
   `rcp.ks`（再入控制探针）、`rcp_release.ks`、`rcp_flap.ks`；
   不要 `reentry_control_probe_v11.ks` 这种长名。版本/迭代号写进脚本内的
-  `RCP_BUILD`/`RNT_BUILD`/`GTR_BUILD` 标记，运行时用 `ctlBuild=`/`gtrBuild=` 核对。
+  `RCP_BUILD`/`RNT_BUILD`/`HAT_BUILD` 标记，运行时用 `ctlBuild=`/`hatBuild=` 核对。
 - 避开内置名：`r`、`v`、`list`、`pidloop`、`ship`、`time`、`heading` 等。
 
 ## 加载顺序
@@ -106,7 +106,7 @@ handover 释放规则和 Ctrl+C 应急见 `docs/CONTROL.md`。旧直接
 也可用 `handoverSpeed`/`handoverAGLMin` 在更高处交接，`handoverKeepControl`
 让控制不释放。**不自动启动 landing.ks**；landing 的 flap 写入会被仍启用的
 `SEPFlapTarget` 覆盖，必须等 release 完成。衔接段见
-`guidance/transition.ks`，它复用已锁定的控制并在 AGL<35 km 释放。
+`guidance/highalt.ks`，它在 AGL<55 km 接管，并在 AGL<25 km 固定交给 lowalt。
 
 ## 外部 addon（GameData/kOS-Addons/）
 

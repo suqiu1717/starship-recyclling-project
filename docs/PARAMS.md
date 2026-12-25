@@ -112,19 +112,21 @@ RUNPATH("0:/main/executive.ks").
 | `handoverKeepControl` | FALSE | 速度交接时不释放控制/襟翼，交给下一阶段 |
 | `entryStartAGL` | 100000 | entry 高于该 AGL 只等待、不初始化控制；低于它才启动 |
 
-衔接段参数（`guidance/transition.ks`）：
+高空段参数（`guidance/highalt.ks`）：
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `transitionStartSpeed` | 3700 | 交接速度上限（m/s，空气相对） |
-| `transitionStartAGL` | 20000 | 交接高度下限（m AGL） |
-| `transitionExitAGL` | 35000 | 退出高度（m AGL） |
+| `transitionStartAGL` | 55000 | 高空段接管高度（m AGL）；速度门限已取消 |
+| `transitionExitAGL` | 35000 | 保留参数；v19 起高空段固定到25 km 交接 |
+| `transitionHandoverError` | 1000 | 保留参数；v19 起不再按 rangeError 提前交接 |
+| `transitionHandoverMinAGL` | 25000 | 高空段→低空段固定交接高度（m AGL） |
 | `transitionGuidancePeriod` | 3 | 衔接段制导周期（s） |
 | `transitionAoaMin` | 0 | 过渡段独立 AoA 下限（deg） |
 | `transitionAoaMax` | 90 | 过渡段独立 AoA 上限（deg） |
 | `transitionRangeSign` | -1 | 过渡段纵向修正符号（alphaBiasSign） |
 | `transitionRangeRate` | 2 | 过渡段 alphaBias 每周期步长（deg） |
-| `transitionRangeMax` | 19 | 过渡段 alphaBias 上限（deg） |
+| `transitionRangeMax` | 19 (v17) | 过渡段 alphaBias 上限（deg） |
+| `transitionKeepControl` | FALSE | TRUE=transition 退出保留控制供 lowalt 复用 |
 | `transitionRangeMin` | -10 | 过渡段 alphaBias 下限（deg） |
 | `transitionRangeInitial` | 0 | 进入过渡段时 RNT_ALPHA_BIAS 的初值（deg） |
 | `transitionYawMax` | 35 | 过渡段偏航横向修正最大偏置（deg） |
@@ -132,10 +134,11 @@ RUNPATH("0:/main/executive.ks").
 | `transitionYawSign` | -1 | 偏航偏置方向；-1：cross>0 时向左偏航 |
 | `transitionYawInitial` | 0 | 进入过渡段时偏航偏置初值（deg） |
 | `transitionYawCrossTol` | 500 | 偏航修正的 crossRange 死区（m） |
-| `transitionDisableRoll` | FALSE (v10 A/B) | TRUE=强制 roll 输出为0 |
-| `transitionRollGain` | 0.5 | FAR bank→rollTrim 闭环增益 |
+| `transitionDisableRoll` | FALSE (v17) | TRUE=强制 roll 输出为0 |
+| `transitionRollVelocityRef` | TRUE (v13) | TRUE=transition 的 roll0 参考速度坐标 |
+| `transitionRollGain` | 0.5 (v17) | FAR bank→rollTrim 闭环增益 |
 | `transitionRollMax` | 20 | rollTrim 限幅（deg） |
-| `transitionRollSign` | -1 | bank→rollTrim 方向 |
+| `transitionRollSign` | 1 (v11 A/B) | bank→rollTrim 方向 |
 | `transitionBank` | 0 | 过渡段 bank 渐隐目标（deg） |
 
 v74 起 transition 不再设置 `transitionAoa`：AoA 由 entry 的 Mach 调度 +
@@ -151,7 +154,7 @@ rcp transition 模式另用 `entryAimOffset`（m，默认 0；v72/v73 曾用 +50
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `lowAltStartAGL` | 35000 | 低空段起点（m AGL） |
+| `lowAltStartAGL` | 25000 | 低空段起点（m AGL） |
 | `lowAltExitAGL` | 600 | 低空段结束（m AGL） |
 | `lowAltGuidancePeriod` | 3 | 低空段制导周期（s） |
 | `lowAltAoaRate` | 1 | 低空段 AoA 变化率（deg/s）；entry/transition 仍用 `cmdAoaRate` |

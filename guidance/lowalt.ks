@@ -13,11 +13,11 @@
 // 名字前缀 lat_ / LAT_，避开 rnt_/lts_/gtr_。
 
 GLOBAL LAT_BUILD IS "".
-SET LAT_BUILD TO "v10".
+SET LAT_BUILD TO "v19".
 
 FUNCTION lat_defaults {
     RETURN LEXICON(
-        "latStartAGL", 35000,
+        "latStartAGL", 25000,
         "latExitAGL", 600,
         "latGuidancePeriod", 3,
         // lowalt 入口 AoA 拉起/调节速率（度/秒）；v8 从5降到1。
@@ -82,14 +82,22 @@ FUNCTION lat_run {
     }
 
     // 独立控制会话：lowalt 自己 init，退出时 release。
+    // 若 transition 保留了控制会话，lowalt 直接复用，避免
+    // release→rnt_control_init 的控制空隙；否则才独立 init。
     rnt_reset().
-    LOCAL initResult IS rnt_control_init(params).
-    IF NOT initResult["ok"] {
-        RETURN LEXICON(
-            "ok", FALSE, "reason", initResult["reason"], "AGL", startState["agl"]
-        ).
+    LOCAL settings IS rnt_settings(params).
+    IF RNT_CTL_READY {
+        rnt_log(params, "LAT reuse transition control; no init").
+    } ELSE {
+        LOCAL initResult IS rnt_control_init(params).
+        IF NOT initResult["ok"] {
+            RETURN LEXICON(
+                "ok", FALSE, "reason", initResult["reason"],
+                "AGL", startState["agl"]
+            ).
+        }
+        SET settings TO initResult["settings"].
     }
-    LOCAL settings IS initResult["settings"].
 
     // 控制端使用低空段独立 AoA/ bank 包线；其余控制增益沿用 params。
     SET settings["aoaMin"] TO aoaMin.

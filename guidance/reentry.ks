@@ -38,7 +38,7 @@ GLOBAL RNT_BUILD IS "".
 GLOBAL RNT_EAST IS V(0, 0, 0).
 GLOBAL RNT_EAST_TIME IS -100.
 GLOBAL RNT_LAST_BANK_CMD IS 60.
-SET RNT_BUILD TO "v10".
+SET RNT_BUILD TO "v19".
 
 FUNCTION rnt_defaults {
     RETURN LEXICON(
@@ -937,7 +937,17 @@ FUNCTION rnt_control_step {
     // kOS 的 HEADING 参数顺序是 HEADING(compass, pitch)，不是 (pitch, compass)。
     LOCAL foreDir IS HEADING(targetHeading, targetPitch).
     LOCAL foreCmd IS foreDir:VECTOR.
+    LOCAL rollAxis IS foreCmd.
     LOCAL upRef IS VXCL(foreCmd, UP:FOREVECTOR).
+    // rollVelocityRef=TRUE 时，roll=0 的参考改为速度坐标：以速度方向为滚转轴，
+    // 顶部参考取“UP 中垂直于速度的分量”，使 roll0 始终对齐速度正向。
+    IF cmd:HASKEY("rollVelocityRef") {
+        IF cmd["rollVelocityRef"] {
+            LOCAL vDir IS vRel:NORMALIZED.
+            SET rollAxis TO vDir.
+            SET upRef TO VXCL(vDir, UP:FOREVECTOR).
+        }
+    }
     IF upRef:MAG < 0.000001 {
         SET upRef TO VXCL(foreCmd, NORTH:FOREVECTOR).
     }
@@ -946,7 +956,7 @@ FUNCTION rnt_control_step {
     }
     SET upRef TO upRef:NORMALIZED.
     LOCAL topCmd IS (
-        ANGLEAXIS(targetRoll, foreCmd) * upRef
+        ANGLEAXIS(targetRoll, rollAxis) * upRef
     ):NORMALIZED.
     SET RNT_STEER_TARGET TO LOOKDIRUP(foreCmd, topCmd).
 
@@ -1271,7 +1281,8 @@ FUNCTION rnt_run {
     }
 
     LOCAL keepControl IS settings["handoverKeepControl"]
-        AND (releaseReason = "handover-speed").
+        AND ((releaseReason = "handover-speed")
+            OR (releaseReason = "handover-agl")).
     LOCAL rel IS LEXICON(
         "ok", TRUE, "released", 0, "stuck", 0, "mismatch", 0,
         "reason", "control kept for next phase"
