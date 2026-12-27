@@ -39,7 +39,7 @@ GLOBAL RNT_BUILD IS "".
 GLOBAL RNT_EAST IS V(0, 0, 0).
 GLOBAL RNT_EAST_TIME IS -100.
 GLOBAL RNT_LAST_BANK_CMD IS 60.
-SET RNT_BUILD TO "v52".
+SET RNT_BUILD TO "v58".
 
 FUNCTION rnt_defaults {
     RETURN LEXICON(
@@ -385,6 +385,7 @@ FUNCTION rnt_step {
     LOCAL settings IS rnt_settings(params).
     LOCAL shipState IS pr_ship_state(settings).
     LOCAL far IS pr_far_state().
+    LOCAL farOk IS far["ok"].
     LOCAL targetGeo IS SHIP:GEOPOSITION.
     IF targetContext:HASKEY("geo") { SET targetGeo TO targetContext["geo"]. }
     LOCAL targetLat IS targetGeo:LAT.
@@ -436,6 +437,10 @@ FUNCTION rnt_step {
     LOCAL velocityFrame IS settings["velocityErrorFrame"].
     LOCAL valid IS p0["ok"].
     LOCAL reason IS p0["reason"].
+    IF NOT farOk {
+        SET valid TO FALSE.
+        SET reason TO "FAR data invalid".
+    }
     // 姿态已经翻出正常范围时，预测的 bank/AoA 响应不可信：
     // 只置 invalid，bank/AoA 保持上一周期的值。
     LOCAL attitudeOk IS (far["aoa"] >= -10) AND (far["aoa"] <= 100).

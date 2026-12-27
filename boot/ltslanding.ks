@@ -20,6 +20,14 @@ GLOBAL SHIP_LANDING_PARAMS IS LEXICON(
     // 发动机：三台带万向节的海平面 Raptor，全程用到 cutoff
     "engineTags", LIST("raptor1", "raptor2", "raptor3"),
     "excludeEngineSubstrings", LIST("VAC", "BOOSTER"),
+    // v57：分级关引擎只用于塔架回收；pad 回收保持原来的
+    // “三台一起工作到 touchdown cutoff”行为。
+    // 塔架模式改 recoveryMode="tower" 并把 postFlipShutdownEnabled 设为 TRUE。
+    "recoveryMode", "pad",
+    "postFlipShutdownEnabled", FALSE,
+    "postFlipShutdownOrder", LIST("raptor1", "raptor3", "raptor2"),
+    "postFlipShutdownDv", LIST(33, 36),
+    "postFlipShutdownMaxAngle", 5,
     "ignitionTimeout", 2,
     "minThrottleCommand", 0.1,
 

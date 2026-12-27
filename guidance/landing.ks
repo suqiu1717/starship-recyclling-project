@@ -824,6 +824,34 @@ FUNCTION lts_vertical_hold {
     LOCAL abortReason IS "".
     LOCAL bottomHeight IS lts_bottom_height(-upAxis).
     LOCAL nextBounds IS TIME:SECONDS.
+    // v54：staged engine shutdown after flip.
+    LOCAL activeEngines IS LIST().
+    FOR e IN engines { activeEngines:ADD(e). }
+    LOCAL activeInfo IS info.
+    LOCAL shutdownEnabled IS FALSE.
+    LOCAL recoveryMode IS "pad".
+    IF params:HASKEY("recoveryMode") {
+        SET recoveryMode TO params["recoveryMode"].
+    }
+    IF (recoveryMode = "tower")
+        AND params:HASKEY("postFlipShutdownEnabled")
+        AND params["postFlipShutdownEnabled"] {
+        SET shutdownEnabled TO TRUE.
+    }
+    LOCAL shutdownOrder IS LIST().
+    IF params:HASKEY("postFlipShutdownOrder") {
+        SET shutdownOrder TO params["postFlipShutdownOrder"].
+    }
+    LOCAL shutdownDv IS LIST().
+    IF params:HASKEY("postFlipShutdownDv") {
+        SET shutdownDv TO params["postFlipShutdownDv"].
+    }
+    LOCAL shutdownMaxAngle IS 5.
+    IF params:HASKEY("postFlipShutdownMaxAngle") {
+        SET shutdownMaxAngle TO params["postFlipShutdownMaxAngle"].
+    }
+    LOCAL shutdownIndex IS 0.
+    LOCAL shutdownBaseSpeed IS -1.
 
     // 翻转阶段用较快的 flipMaxStoppingTime；HOLD 用回保守值。
     SET STEERINGMANAGER:MAXSTOPPINGTIME TO params["maxStoppingTime"].
@@ -949,17 +977,81 @@ FUNCTION lts_vertical_hold {
                 BREAK.
             }
         }
-        IF NOT lts_all_ignited(engines) {
+        IF NOT lts_all_ignited(activeEngines) {
             SET abortReason TO "engine flameout in hold".
             BREAK.
         }
 
-        LOCAL thrustNow IS lts_group_thrust(engines).
+        LOCAL thrustNow IS lts_group_thrust(activeEngines).
         IF thrustNow < 1 {
             SET abortReason TO "no thrust in hold".
             BREAK.
         }
-        LOCAL thrustAxis IS lts_thrust_axis(engines).
+        LOCAL thrustAxis IS lts_thrust_axis(activeEngines).
+
+        // v54：翻转完成并进入竖直姿态后，按 1-3-2 顺序关掉前两台。
+        // 条件是垂直速度相对“首次竖直”时刻的下降量达到阈值；
+        // 最后一台 raptor2 留到 touchdown cutoff。
+        LOCAL verticalNow IS FALSE.
+        IF thrustAxis:MAG > 0.000001 {
+            SET verticalNow TO (VANG(thrustAxis, upAxis)
+                <= shutdownMaxAngle).
+        }
+        IF shutdownEnabled AND verticalNow {
+            IF shutdownBaseSpeed < 0 {
+                SET shutdownBaseSpeed TO vDown.
+            }
+            IF (shutdownIndex < shutdownOrder:LENGTH - 1)
+                AND (shutdownIndex < shutdownDv:LENGTH)
+                AND (activeEngines:LENGTH > 1) {
+                LOCAL dvSinceVertical IS shutdownBaseSpeed - vDown.
+                IF dvSinceVertical >= shutdownDv[shutdownIndex] {
+                    LOCAL shutTag IS shutdownOrder[shutdownIndex].
+                    LOCAL shutDone IS FALSE.
+                    FOR e IN activeEngines {
+                        IF e:TAG = shutTag {
+                            IF e:IGNITION { e:SHUTDOWN(). }
+                            SET shutDone TO TRUE.
+                        }
+                    }
+                    IF shutDone {
+                        LOCAL nextEngines IS LIST().
+                        FOR e IN activeEngines {
+                            IF e:TAG <> shutTag { nextEngines:ADD(e). }
+                        }
+                        SET activeEngines TO nextEngines.
+                        IF activeEngines:LENGTH > 0 {
+                            // lts_engine_info 只返回 TiS/thrustVector，target steering
+                            // 还需要 refFacing/refTop；这里用新推力轴重新建立滚转基准。
+                            LOCAL newInfo IS lts_engine_info(activeEngines).
+                            LOCAL topNew IS VXCL(
+                                newInfo["thrustVector"],
+                                activeInfo["refTop"]
+                            ).
+                            IF topNew:MAG < 0.000001 {
+                                SET topNew TO VXCL(
+                                    newInfo["thrustVector"], upAxis
+                                ).
+                            }
+                            IF topNew:MAG < 0.000001 {
+                                SET topNew TO VXCL(
+                                    newInfo["thrustVector"],
+                                    NORTH:FOREVECTOR
+                                ).
+                            }
+                            SET newInfo["refFacing"] TO newInfo["thrustVector"].
+                            SET newInfo["refTop"] TO topNew:NORMALIZED.
+                            SET activeInfo TO newInfo.
+                        }
+                        lts_log(params, "post-flip shutdown " + shutTag
+                            + " dv=" + ROUND(dvSinceVertical, 1)).
+                        SET thrustNow TO lts_group_thrust(activeEngines).
+                        SET thrustAxis TO lts_thrust_axis(activeEngines).
+                    }
+                    SET shutdownIndex TO shutdownIndex + 1.
+                }
+            }
+        }
 
         LOCAL localGravity IS lts_surface_gravity().
         LOCAL shipMass IS MAX(0.001, SHIP:MASS).
@@ -971,9 +1063,12 @@ FUNCTION lts_vertical_hold {
                     + 2 * profileDecel * (heightNow - profileHT)
             )).
         } ELSE {
+            // v58：H<0 时参考速度不能继续低于 touchdownSpeed。
+            // 之前 heightNow 为负会把 vRef 从1 m/s 一路拖到0.1 m/s，
+            // 造成 target 下方长时间低速悬停。
             SET vRef TO profileVTouch
                 + (profileVT - profileVTouch)
-                    * heightNow / profileHT.
+                    * MAX(0, heightNow) / profileHT.
         }
 
         // 水平位置误差（目标在旋转天体上，每拍刷新）。
@@ -1062,8 +1157,8 @@ FUNCTION lts_vertical_hold {
             SET blendVector TO cmdVector.
         }
         SET LTS_STEER_TARGET TO lts_target_steering(
-            blendVector:NORMALIZED, info["TiS"],
-            params["targetRoll"], info["refFacing"], info["refTop"]
+            blendVector:NORMALIZED, activeInfo["TiS"],
+            params["targetRoll"], activeInfo["refFacing"], activeInfo["refTop"]
         ).
 
         IF TIME:SECONDS >= nextDisplay {
@@ -1079,10 +1174,10 @@ FUNCTION lts_vertical_hold {
                     VXCL(upAxis, SHIP:VELOCITY:SURFACE):MAG, 1
                 )
                 + " tilt=" + ROUND(tiltToCmd, 1)
-                + " cmd=" + ROUND(LTS_THROTTLE_TARGET, 2)
+                + " cmd=" + ROUND(LTS_THROTTLE_TARGET, 1)
                 + " rawT=" + ROUND(SHIP:CONTROL:MAINTHROTTLE, 2)
-                + " thr=" + ROUND(lts_actual_thrust(engines), 0)
-                + " lit=" + ROUND(lts_lit_count(engines), 0).
+                + " thr=" + ROUND(lts_actual_thrust(activeEngines), 0)
+                + " lit=" + ROUND(lts_lit_count(activeEngines), 0).
             PRINT holdLine.
             lts_log(params, holdLine).
             SET nextDisplay TO TIME:SECONDS + 0.5.

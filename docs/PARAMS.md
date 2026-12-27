@@ -170,6 +170,11 @@ rcp transition 模式另用 `entryAimOffset`（m，默认 0；v72/v73 曾用 +50
 | `lowAltExitAGL` | 1100 (v30) | 低空段结束（m AGL） |
 | `autoLanding` | TRUE (v36) | RCP lowalt 退出后自动启动 landing boot |
 | `preIgnitionHold` | TRUE (v37) | landing 在 ignitionAGL 前保持预点火姿态 |
+| `recoveryMode` | pad (v57) | `pad`=原行为；`tower`=允许分级关机 |
+| `postFlipShutdownEnabled` | FALSE (v57) | 仅塔捕时设为 TRUE；pad 忽略 |
+| `postFlipShutdownOrder` | raptor1,raptor3,raptor2 (v54) | 关机顺序；最后一台留到 cutoff |
+| `postFlipShutdownDv` | 33,36 (v56) | 前两台关机的垂直速度下降量（m/s）；使关机落在最终悬停段 |
+| `postFlipShutdownMaxAngle` | 5 (v54) | 允许开始关机的最大竖直夹角（deg） |
 | `preIgnitionAoA` | 90 (v39/v51) | 预点火接管瞬间目标 AoA；v51 此后锁定不重算（deg） |
 | `preIgnitionStartEngine` | TRUE (v40/v41) | 预点火只点火，不控油门 |
 | `flipSlewTime` | 5.0 (v42) | 翻转参考轨迹时间（s）；平滑转入竖直 |

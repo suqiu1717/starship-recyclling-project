@@ -40,6 +40,17 @@ FUNCTION pr_far_fail {
     ).
 }
 
+// v53：FAR 在船体 voxel 重建失败/真空边缘可能返回 NaN 或 Infinity。
+// kOS 安全模式会在 NaN 出栈时直接终止脚本，所以临时关闭安全模式读取，
+// 立即做有限性检查并恢复；任何坏值都返回明确的 invalid state。
+FUNCTION pr_far_finite {
+    PARAMETER value.
+
+    IF value <> value { RETURN FALSE. }
+    IF ABS(value) > 1.0e20 { RETURN FALSE. }
+    RETURN TRUE.
+}
+
 // 当前 FAR 状态：Cl/Cd/S/q/Mach/AoA/AoS/气动力/当前 bank。
 FUNCTION pr_far_state {
     LOCAL cap IS pr_far_capabilities().
@@ -56,6 +67,8 @@ FUNCTION pr_far_state {
         ).
     }
 
+    LOCAL safeWas IS CONFIG:SAFE.
+    SET CONFIG:SAFE TO FALSE.
     LOCAL cl IS ADDONS:FAR:CL.
     LOCAL cdNow IS ADDONS:FAR:CD.
     LOCAL refArea IS ADDONS:FAR:REFAREA.
@@ -64,6 +77,28 @@ FUNCTION pr_far_state {
     LOCAL aoaNow IS ADDONS:FAR:AOA.
     LOCAL aosNow IS ADDONS:FAR:AOS.
     LOCAL aeroForce IS ADDONS:FAR:AEROFORCE.
+    LOCAL farFinite IS pr_far_finite(cl)
+        AND pr_far_finite(cdNow)
+        AND pr_far_finite(refArea)
+        AND pr_far_finite(dynPres)
+        AND pr_far_finite(machNow)
+        AND pr_far_finite(aoaNow)
+        AND pr_far_finite(aosNow)
+        AND pr_far_finite(aeroForce:MAG).
+    SET CONFIG:SAFE TO safeWas.
+    IF NOT farFinite {
+        RETURN LEXICON(
+            "ok", FALSE, "source", "far",
+            "reason", "FAR returned NaN/Infinity",
+            "cl", 0, "cd", 0, "refArea", 0, "dynPres", 0,
+            "mach", 0, "aoa", -1, "sideslip", -1,
+            "aeroForce", V(0, 0, 0), "mass", SHIP:MASS,
+            "aeroAccel", V(0, 0, 0), "dragAccel", 0,
+            "liftAccel", 0, "liftDir", V(0, 0, 0),
+            "bank", -1, "upDir", V(0, 0, 0),
+            "sideDir", V(0, 0, 0), "velocity", V(0, 0, 0)
+        ).
+    }
     LOCAL massNow IS MAX(0.001, SHIP:MASS).
     LOCAL vRel IS SHIP:VELOCITY:SURFACE.
     LOCAL speedNow IS vRel:MAG.

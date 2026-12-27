@@ -345,7 +345,9 @@ AoA 下限卡住射程，旧符号下“欠射降 AoA”在低 Mach 段可能不
 
 - **阶段位置**：25 km（highalt 退出）→ 1.1 km（landing 预点火前）；
   v36 起 RCP lowalt 在 1.1 km release 后自动 `RUNPATH` landing boot；
-  v44 起翻转启动时检测预点火引擎实际推力，0 油门点火不响应时自动重新点火；
+  v53 起 FAR 返回 NaN/Infinity 时临时关闭安全模式读取并转成 invalid far state，
+避免 `Tried to push NaN into the stack` 终止脚本；
+v44 起翻转启动时检测预点火引擎实际推力，0 油门点火不响应时自动重新点火；
 v37 起 landing 在 1.1→0.9 km 使用预点火姿态保持；v42 翻转使用
 smoothstep 参考轨迹（flipSlewTime=5 s），不再直接命令竖直；
 v39 目标 AoA=90°，
