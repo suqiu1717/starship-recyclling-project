@@ -237,6 +237,9 @@ v62 诊断（同工况）：
   `transitionYawSign=-1`。预测横向误差
   `crossRange>transitionYawCrossTol` 时向左偏航，`crossRange` 为负时向右偏航；
   `transitionYawSign=-1` 是默认方向映射，若实际侧滑/横向响应相反，翻符号做 A/B。
+v34 起 yaw 不再简单按 cross 增量饱和，改为 cross PD：
+`transitionYawGain=0.006°/m`、`transitionYawDamp=0.01°/(m/s)`，对 crossRate 做提前制动；
+航向仍是速度航向+yaw，不改成目标方位。
   `rnt_control_step` 通过 `cmd["yawCmd"]` 把偏航偏置加到速度水平航向；
   `aos` 是 FAR 侧滑，用于观察偏航是否真的产生侧滑。
 - **roll 禁用（v5）**：`transitionDisableRoll=TRUE`，transition 设置
@@ -340,19 +343,27 @@ AoA 下限卡住射程，旧符号下“欠射降 AoA”在低 Mach 段可能不
 
 ## 低空段 `guidance/lowalt.ks`（v78 起，v79 速度基准）
 
-- **阶段位置**：25 km（highalt 退出）→ 600 m（landing 预点火前）；
-  本版只测到 600 m，不调用 landing。
+- **阶段位置**：25 km（highalt 退出）→ 1.1 km（landing 预点火前）；
+  v36 起 RCP lowalt 在 1.1 km release 后自动 `RUNPATH` landing boot；
+  v44 起翻转启动时检测预点火引擎实际推力，0 油门点火不响应时自动重新点火；
+v37 起 landing 在 1.1→0.9 km 使用预点火姿态保持；v42 翻转使用
+smoothstep 参考轨迹（flipSlewTime=5 s），不再直接命令竖直；
+v39 目标 AoA=90°，
+每 0.2 s 按当前速度重算目标；v40 预点火阶段启动引擎，
+v41 只 ACTIVE、不控油门，触发后才锁油门；触发后不再重复点火；v38 起垂直参考改为
+  Flight16 landing burn 剖面（aRef=6.2、hT=70、vT=21.2、vTouch=1.0）；
+  landing 点火高度 900 m；可由 `RCP_PARAMS["autoLanding"]=FALSE` 关闭。
 - **控制交接**：lowalt 默认自己 `rnt_control_init`/`rnt_control_release`；v16 起
   如果 transition 退出时保留控制（`transitionKeepControl=TRUE`），lowalt 检测到
   `RNT_CTL_READY` 后直接复用，不再 release→init；
   highalt 在 25 km 已 release；v16 起可保留控制给 lowalt 复用。
-- **AoA**：基线90°、包线85..90°；通过 `alphaBias`（俯仰/AoA 通道）修正
-  预测落点 rangeErr。`lowAltAoaBase=90`、`lowAltAoaMin=85`、`lowAltAoaMax=90`。
-- **横向**：`crossRange → bank/roll`，`crossGain=-0.001`、`bankMax=20°`，
-  沿用 `steerBankSign`；v62 已知 roll 对总升力方向权限很弱，第一版仍按要求
-  实测 bank/roll 响应。
-- **制导周期**：3 s；控制周期 0.05 s。预测器用 AoA 90°基线 + 独立包线，
-  bank 预测的射程控制关闭（bankMax=0）；bank 只作为 lowalt 横向指令。
+- **AoA**：v31 起使用 Flight16 参考曲线，包线65..85°；通过独立的
+  `LAT_ALPHA_BIAS` 修正预测落点 rangeErr，不再调用 entry 的 `rnt_step`。
+- **横向**：v33 起航向直接取目标方位；bank 目标固定为0；
+  v45 起目标方位差限幅 `latYawErrorMax=35°`、yaw slew `5°/s`，
+  绝对上限仍是 `latYawMax=90°`。
+- **低空制导**：独立 `lat_step` 直接调用 predictor，维护 `LAT_ALPHA_BIAS` 和
+  `LAT_YAW_BIAS`；1.1 km release。
 - **AoA 速率（v8）**：lowalt 自己的 `cmdAoaRate` 覆盖为 `lowAltAoaRate=1°/s`，
   不改 entry/transition 的全局 `cmdAoaRate=5°/s`。v7 低空段入口约7秒从67°拉到
   88.5°，过快；v8 放慢到1°/s。
@@ -363,9 +374,10 @@ AoA 下限卡住射程，旧符号下“欠射降 AoA”在低 Mach 段可能不
 - **RCP**：默认 `RCP_MODE="lowalt"`；若启动时高于25 km，先用 entry→highalt
   到25 km 再进入 lowalt；若当前已≤25 km，直接 lowalt。启动等待日志为
   `LAT waiting...`，开始为 `LAT start ...`，退出为 `LAT done reason=lowalt-exit`。
-- **交接**：退出时 600 m release；landing 后续再接，当前不点火。
+- **交接**：v30 起退出时 1.1 km release；v37 起 landing 立即做预点火姿态保持，
+  到900 m释放并点火。
 
-v78 首飞（35km→600m）：92 个 LAT 样本/319.1 s；rangeErr -5.5→-19.7 km；
+历史 v78 首飞（35km→600m）：92 个 LAT 样本/319.1 s；rangeErr -5.5→-19.7 km；
 bias -10 饱和；AoA 最终85°；bankCmd 起始-20°、bankF程≈0；预测cross 21km→30m，
 但实际FAR bank不响应，不能认定横向修正。v79 先把低空段的误差改成速度基准，待复测。
 

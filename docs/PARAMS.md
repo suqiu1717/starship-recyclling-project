@@ -107,6 +107,9 @@ RUNPATH("0:/main/executive.ks").
 | `alphaBiasSign` | 1 | +1 过冲降 AoA；-1 过冲抬 AoA（旧符号） |
 | `lowMachAoaMach` | 2.5 | 低 Mach 保护阈值（Mach） |
 | `lowMachAoaMin` | 40 | 低 Mach AoA 指令下限（deg） |
+| `lowMachLateralGain` | -0.00015 (v24) | entry 横向 yaw 比例（deg/m） |
+| `lowMachLateralYawMax` | 4 (v24) | entry 横向 yaw 上限（deg） |
+| `lowMachLateralDeadband` | 1000 (v24) | crossRange 死区（m） |
 | `handoverSpeed` | 0 | 0=关闭；速度低于该值且 AGL 高于 `handoverAGLMin` 时结束 entry；v9 起不再要求下沉 |
 | `handoverAGLMin` | 0 | 速度交接门限的高度下限（m AGL） |
 | `handoverKeepControl` | FALSE | 速度交接时不释放控制/襟翼，交给下一阶段 |
@@ -120,17 +123,26 @@ RUNPATH("0:/main/executive.ks").
 | `transitionExitAGL` | 35000 | 保留参数；v19 起高空段固定到25 km 交接 |
 | `transitionHandoverError` | 1000 | 保留参数；v19 起不再按 rangeError 提前交接 |
 | `transitionHandoverMinAGL` | 25000 | 高空段→低空段固定交接高度（m AGL） |
-| `transitionGuidancePeriod` | 3 | 衔接段制导周期（s） |
+| `transitionGuidancePeriod` | 1.5 (v27) | 高空段制导周期（s） |
 | `transitionAoaMin` | 0 | 过渡段独立 AoA 下限（deg） |
 | `transitionAoaMax` | 90 | 过渡段独立 AoA 上限（deg） |
 | `transitionRangeSign` | -1 | 过渡段纵向修正符号（alphaBiasSign） |
-| `transitionRangeRate` | 2 | 过渡段 alphaBias 每周期步长（deg） |
+| `transitionRangeRate` | 1 (v28) | 高空段 alphaBias 每周期步长（deg） |
 | `transitionRangeMax` | 19 (v17) | 过渡段 alphaBias 上限（deg） |
 | `transitionKeepControl` | FALSE | TRUE=transition 退出保留控制供 lowalt 复用 |
+| `transitionFineStep` | 1.0 (v22) | highalt 20–40 km 预测步长（s） |
+| `transitionFineAGLMin` | 20000 (v22) | 细步长下限（m AGL） |
+| `transitionFineAGLMax` | 40000 (v22) | 细步长上限（m AGL） |
+| `transitionPredictionJumpLimit` | 12000 (v26) | highalt range 跳变保持阈值（m）；0=关闭 |
+| `transitionPredictionJumpHoldMax` | 2 (v26) | 连续保持的最大周期数 |
+| `transitionPredictionJumpAGLMin` | 25000 (v26) | 保持启用下限（m AGL） |
+| `transitionPredictionJumpAGLMax` | 35000 (v26) | 保持启用上限（m AGL） |
 | `transitionRangeMin` | -10 | 过渡段 alphaBias 下限（deg） |
 | `transitionRangeInitial` | 0 | 进入过渡段时 RNT_ALPHA_BIAS 的初值（deg） |
 | `transitionYawMax` | 35 | 过渡段偏航横向修正最大偏置（deg） |
-| `transitionYawRate` | 4 | 偏航偏置每制导周期步长（deg） |
+| `transitionYawRate` | 4 (v29) | 偏航偏置每制导周期步长（deg） |
+| `transitionYawGain` | 0.006 (v34) | highalt cross→yaw 增益（deg/m） |
+| `transitionYawDamp` | 0.01 (v34) | highalt crossRate→yaw 阻尼（deg/(m/s)） |
 | `transitionYawSign` | -1 | 偏航偏置方向；-1：cross>0 时向左偏航 |
 | `transitionYawInitial` | 0 | 进入过渡段时偏航偏置初值（deg） |
 | `transitionYawCrossTol` | 500 | 偏航修正的 crossRange 死区（m） |
@@ -155,13 +167,38 @@ rcp transition 模式另用 `entryAimOffset`（m，默认 0；v72/v73 曾用 +50
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `lowAltStartAGL` | 25000 | 低空段起点（m AGL） |
-| `lowAltExitAGL` | 600 | 低空段结束（m AGL） |
+| `lowAltExitAGL` | 1100 (v30) | 低空段结束（m AGL） |
+| `autoLanding` | TRUE (v36) | RCP lowalt 退出后自动启动 landing boot |
+| `preIgnitionHold` | TRUE (v37) | landing 在 ignitionAGL 前保持预点火姿态 |
+| `preIgnitionAoA` | 90 (v39/v51) | 预点火接管瞬间目标 AoA；v51 此后锁定不重算（deg） |
+| `preIgnitionStartEngine` | TRUE (v40/v41) | 预点火只点火，不控油门 |
+| `flipSlewTime` | 5.0 (v42) | 翻转参考轨迹时间（s）；平滑转入竖直 |
+| `landingRefDecel` | 6.2 (v38) | landing burn 参考净减速度（m/s²） |
+| `landingRefHT` | 70 (v38) | 参考线性收尾高度（m） |
+| `landingRefVT` | 21.2 (v38) | hT 处参考下降速度（m/s） |
+| `touchdownSpeed` | 1.0 (v38) | 触地速度参考（m/s）；塔捕可改2.95 |
 | `lowAltGuidancePeriod` | 3 | 低空段制导周期（s） |
 | `lowAltAoaRate` | 1 | 低空段 AoA 变化率（deg/s）；entry/transition 仍用 `cmdAoaRate` |
-| `lowAltAoaBase` | 90 | AoA 基线（deg） |
-| `lowAltAoaMin` | 85 | AoA 下界（deg） |
-| `lowAltAoaMax` | 90 | AoA 上界（deg） |
-| `lowAltBankMax` | 20 | 横向 roll/bank 上限（deg） |
+| `lowAltAoaBase` | 70 (v31) | AoA 基线（deg）；实际用 Flight16 参考曲线 |
+| `lowAltAoaMin` | 60 (v46) | AoA 下界（deg） |
+| `lowAltAoaMax` | 88 (v49) | AoA 上界（deg） |
+| `latAlphaBiasMax` | 20 (v48) | lowalt alphaBias 上限（deg） |
+| `lowAltAoaMax` | 85 (v31) | AoA 上界（deg） |
+| `lowAltBankMax` | 20 | 保留参数；v31 横向改用 yaw |
+| `latAlphaBiasRate` | 1 (v31) | lowalt 独立 alphaBias 每周期步长（deg） |
+| `latAlphaBiasMax` | 10 (v31) | lowalt alphaBias 上限（deg） |
+| `latAlphaBiasMin` | -15 (v46) | lowalt alphaBias 下限（deg） |
+| `latRangeTol` | 500 (v46) | lowalt 25–20 km AoA 速率误差参考 / 范围死区（m） |
+| `latRangeTarget` | -150 (v48) | 10 km 以下 lowalt range 目标（m，负值） |
+| `latRangeBand` | 50 (v48) | 上述 range 目标带（m） |
+| `latRangeTargetAGL` | 10000 (v47) | 启用负 range 目标的高度（m AGL） |
+| `latAoaRateMin` | 0.2 (v35) | 25–20 km 按纵向误差缩放后的 AoA 速率下限（deg/s） |
+| `latYawMax` | 90 (v33) | lowalt 目标航向偏移上限（deg） |
+| `latYawErrorMax` | 35 (v45) | lowalt 目标方位差前置限幅（deg） |
+| `latYawSlewRate` | 5 (v45) | lowalt yaw 指令变化率（deg/s） |
+| `latYawRate` | 2 (v31) | 保留参数；v33 直接取目标方位 |
+| `latYawSign` | -1 (v31) | cross→yaw 符号 |
+| `latYawCrossTol` | 500 (v31) | lowalt yaw 死区（m） |
 | `lowAltCrossGain` | -0.001 | crossRange→bank 增益（deg/m） |
 | `lowAltCrossDeadband` | 1000 | 横向死区（m） |
 

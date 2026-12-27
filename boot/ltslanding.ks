@@ -12,7 +12,10 @@ GLOBAL SHIP_LANDING_PARAMS IS LEXICON(
     "logPath", "0:/logs/ship_landing.log",
 
     // 点火触发高度（船底 AGL）
-    "ignitionAGL", 600,
+    "ignitionAGL", 900,
+    "preIgnitionHold", TRUE,
+    "preIgnitionAoA", 90,
+    "preIgnitionStartEngine", TRUE,
 
     // 发动机：三台带万向节的海平面 Raptor，全程用到 cutoff
     "engineTags", LIST("raptor1", "raptor2", "raptor3"),
@@ -37,7 +40,10 @@ GLOBAL SHIP_LANDING_PARAMS IS LEXICON(
 
     // 最快翻转：直接命令竖直目标，翻转阶段用 flipMaxStoppingTime；
     // 油门按实测角度进度 0.3 -> 0.6。HOLD 用 maxStoppingTime。
-    "flipTimeout", 8,
+    "flipTimeout", 6,
+    // v52：尽快翻转。仍用平滑参考，但缩短参考时间并允许更快的
+    // steering 角速度，避免直接命令竖直造成来回振荡。
+    "flipSlewTime", 3.0,
     "flipDoneMinHeight", 200,
     // 离竖直 15° 切 HOLD/PD；同一点锁 A/B 到 78°。
     "flipDoneAngle", 30,
@@ -47,14 +53,18 @@ GLOBAL SHIP_LANDING_PARAMS IS LEXICON(
     "flipThrottleEnd", 0.6,
     "throttleSlewRate", 2.0,
     "steeringTs", 2,
-    "flipMaxStoppingTime", 4,
+    "flipMaxStoppingTime", 3,
     "maxStoppingTime", 15,
     "targetRoll", 0,
 
     // 垂直速度 PD + 水平位置 PD
-    "touchdownSpeed", 1.5,
+    "touchdownSpeed", 1.0,
     "verticalKp", 0.05,
     "verticalKd", 0,
+    // v38：Flight16 landing-burn 垂直参考（hT=70 m、vT=21.2 m/s、aRef=6.2）
+    "landingRefDecel", 6.2,
+    "landingRefHT", 70,
+    "landingRefVT", 21.2,
     "holdDecelMin", 3.0,
     "flareHeight", 5.0,
     "holdRampTime", 1.5,

@@ -294,6 +294,24 @@ FUNCTION pr_int_predict {
     LOCAL terminationAlt IS handoverAlt.
     IF predictGround { SET terminationAlt TO groundAlt. }
 
+    // 可选：高空段专用跨音速细步长。entry/lowalt 不设置该键时保持原步长。
+    LOCAL fineTransonic IS FALSE.
+    IF params:HASKEY("fineTransonicStep") {
+        SET fineTransonic TO params["fineTransonicStep"].
+    }
+    LOCAL fineStepAGLMin IS 20000.
+    IF params:HASKEY("fineStepAGLMin") {
+        SET fineStepAGLMin TO params["fineStepAGLMin"].
+    }
+    LOCAL fineStepAGLMax IS 40000.
+    IF params:HASKEY("fineStepAGLMax") {
+        SET fineStepAGLMax TO params["fineStepAGLMax"].
+    }
+    LOCAL fineStep IS 1.
+    IF params:HASKEY("fineStep") {
+        SET fineStep TO params["fineStep"].
+    }
+
     // BODY:GEOPOSITIONOF 的输入坐标系用目标点做经纬度回环校准
     // （kOS 1.5.1 的 GeoCoordinates 没有 ALTITUDE 后缀）：
     // 传目标的 ship-raw 位置，若返回目标经纬度则它接受 ship-raw；
@@ -353,6 +371,7 @@ FUNCTION pr_int_predict {
     LOCAL refDone IS FALSE.
 
     LOCAL maxSteps IS 400.
+    IF fineTransonic { SET maxSteps TO 600. }
     LOCAL stepCount IS 0.
     LOCAL tPred IS 0.
     LOCAL ended IS FALSE.
@@ -362,10 +381,18 @@ FUNCTION pr_int_predict {
     UNTIL ended OR (stepCount >= maxSteps) {
         LOCAL altNow IS rVec:MAG - Rbody.
         LOCAL dt IS 1.
-        IF altNow > 40000 { SET dt TO 10. }
-        ELSE IF altNow > 20000 { SET dt TO 4. }
-        ELSE IF altNow > 5000 { SET dt TO 2. }
+        IF fineTransonic AND (altNow >= fineStepAGLMin)
+                AND (altNow <= fineStepAGLMax) {
+            SET dt TO fineStep.
+        } ELSE IF altNow > 40000 {
+            SET dt TO 10.
+        } ELSE IF altNow > 20000 {
+            SET dt TO 4.
+        } ELSE IF altNow > 5000 {
+            SET dt TO 2.
+        }
 
+        // v21：已回退 v19 的固定步长 Euler；RK4 留待验证。
         LOCAL accelResult IS pr_int_accel(
             rVec, vVec, shipMass, Rbody, muBody, omega,
             aoaCmd, bankCmd, modelAoA, sepDragFactor, alphaProfile

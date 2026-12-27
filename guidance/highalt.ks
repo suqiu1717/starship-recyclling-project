@@ -11,7 +11,7 @@
 // 名字前缀 hat_ / HAT_，日志行用 HAT，避开 reentry 的 rnt_ 和 landing 的 lts_。
 
 GLOBAL HAT_BUILD IS "".
-SET HAT_BUILD TO "v19".
+SET HAT_BUILD TO "v52".
 
 FUNCTION hat_defaults {
     RETURN LEXICON(
@@ -22,14 +22,14 @@ FUNCTION hat_defaults {
         // 避免 transition 在低空低速区继续硬撑。
         "transitionHandoverError", 1000,
         "transitionHandoverMinAGL", 25000,
-        "transitionGuidancePeriod", 3,
+        "transitionGuidancePeriod", 1.5,
         // 过渡段独立 AoA 包线；不受 entry 的 lowMachAoaMin=40 保护约束。
         "transitionAoaMin", 0,
         "transitionAoaMax", 90,
         // 过渡段独立纵向修正（alphaBias）：进入时从 initial 重新起算，
         // 由 velocity 基准 rangeError 驱动，不再继承 entry 的饱和 bias。
         "transitionRangeSign", -1,
-        "transitionRangeRate", 2,
+        "transitionRangeRate", 1,
         "transitionRangeMax", 19,
         "transitionRangeMin", -10,
         "transitionRangeInitial", 0,
@@ -38,6 +38,9 @@ FUNCTION hat_defaults {
         // transition 禁用 roll/bank 输出，横向只由 yaw 负责。
         "transitionYawMax", 35,
         "transitionYawRate", 4,
+        // v34：cross PD 阻尼，保持速度航向+yaw，不改目标方位。
+        "transitionYawGain", 0.006,
+        "transitionYawDamp", 0.01,
         "transitionYawSign", -1,
         "transitionYawInitial", 0,
         "transitionYawCrossTol", 500,
@@ -52,6 +55,14 @@ FUNCTION hat_defaults {
         // release→rnt_control_init 之间的控制空隙）。
         "transitionKeepControl", FALSE,
         "transitionBank", 0,
+        // v22：只在高空段启用的预测优化。
+        "transitionFineStep", 1.0,
+        "transitionFineAGLMin", 20000,
+        "transitionFineAGLMax", 40000,
+        "transitionPredictionJumpLimit", 12000,
+        "transitionPredictionJumpHoldMax", 2,
+        "transitionPredictionJumpAGLMin", 25000,
+        "transitionPredictionJumpAGLMax", 35000,
         "transitionControlPeriod", 0.05,
         "transitionMaxControlFail", 5
     ).
@@ -145,6 +156,8 @@ FUNCTION hat_run {
     ).
     LOCAL yawMax IS hat_param(params, defaults, "transitionYawMax").
     LOCAL yawRate IS hat_param(params, defaults, "transitionYawRate").
+    LOCAL yawGain IS hat_param(params, defaults, "transitionYawGain").
+    LOCAL yawDamp IS hat_param(params, defaults, "transitionYawDamp").
     LOCAL yawSign IS hat_param(params, defaults, "transitionYawSign").
     LOCAL yawInitial IS hat_param(params, defaults, "transitionYawInitial").
     LOCAL yawCrossTol IS hat_param(
@@ -161,6 +174,25 @@ FUNCTION hat_run {
     LOCAL rollSign IS hat_param(params, defaults, "transitionRollSign").
     LOCAL keepControl IS hat_param(params, defaults, "transitionKeepControl").
     LOCAL targetBank IS hat_param(params, defaults, "transitionBank").
+    LOCAL fineStep IS hat_param(params, defaults, "transitionFineStep").
+    LOCAL fineAGLMin IS hat_param(
+        params, defaults, "transitionFineAGLMin"
+    ).
+    LOCAL fineAGLMax IS hat_param(
+        params, defaults, "transitionFineAGLMax"
+    ).
+    LOCAL jumpLimit IS hat_param(
+        params, defaults, "transitionPredictionJumpLimit"
+    ).
+    LOCAL jumpHoldMax IS hat_param(
+        params, defaults, "transitionPredictionJumpHoldMax"
+    ).
+    LOCAL jumpAGLMin IS hat_param(
+        params, defaults, "transitionPredictionJumpAGLMin"
+    ).
+    LOCAL jumpAGLMax IS hat_param(
+        params, defaults, "transitionPredictionJumpAGLMax"
+    ).
 
     LOCAL startState IS pr_ship_state(settings).
     LOCAL speedNow IS SHIP:VELOCITY:SURFACE:MAG.
@@ -220,6 +252,9 @@ FUNCTION hat_run {
     LOCAL guidanceCount IS 0.
     LOCAL progress IS 0.
     LOCAL yawBias IS MAX(0 - yawMax, MIN(yawMax, yawInitial)).
+    LOCAL prevCross IS 0.
+    LOCAL prevCrossTime IS TIME:SECONDS.
+    LOCAL hasPrevCross IS FALSE.
     LOCAL rntDefaults IS rnt_defaults().
     LOCAL hadAoaMin IS params:HASKEY("aoaMin").
     LOCAL hadAoaMax IS params:HASKEY("aoaMax").
@@ -286,6 +321,10 @@ FUNCTION hat_run {
         + " handErr=" + handoverError
         + " minHandAGL=" + handoverMinAGL
         + " period=" + guidancePeriod
+        + " fineStep=" + fineStep
+        + " fineAGL=" + fineAGLMin + ".." + fineAGLMax
+        + " jumpLim=" + jumpLimit
+        + " jumpAGL=" + jumpAGLMin + ".." + jumpAGLMax
         + " armed=" + rnt_bool(RNT_CTL_READY)
     ).
 
@@ -331,7 +370,25 @@ FUNCTION hat_run {
             SET params["bankMax"] TO 0.
             SET params["bankInitial"] TO 0.
             SET params["velocityErrorFrame"] TO TRUE.
+            SET params["fineTransonicStep"] TO TRUE.
+            SET params["fineStepAGLMin"] TO fineAGLMin.
+            SET params["fineStepAGLMax"] TO fineAGLMax.
+            SET params["fineStep"] TO fineStep.
+            SET params["predictionJumpLimit"] TO jumpLimit.
+            SET params["predictionJumpHoldMax"] TO jumpHoldMax.
+            SET params["predictionJumpAGLMin"] TO jumpAGLMin.
+            SET params["predictionJumpAGLMax"] TO jumpAGLMax.
             SET result TO rnt_step(params, targetContext).
+
+            // 恢复 entry/lowalt 的默认预测设置，避免把高空段细步长带出本阶段。
+            SET params["fineTransonicStep"] TO FALSE.
+            SET params["fineStepAGLMin"] TO rntDefaults["fineStepAGLMin"].
+            SET params["fineStepAGLMax"] TO rntDefaults["fineStepAGLMax"].
+            SET params["fineStep"] TO rntDefaults["fineStep"].
+            SET params["predictionJumpLimit"] TO 0.
+            SET params["predictionJumpHoldMax"] TO rntDefaults["predictionJumpHoldMax"].
+            SET params["predictionJumpAGLMin"] TO rntDefaults["predictionJumpAGLMin"].
+            SET params["predictionJumpAGLMax"] TO rntDefaults["predictionJumpAGLMax"].
             IF hadAoaMin {
                 SET params["aoaMin"] TO oldAoaMin.
             } ELSE {
@@ -401,17 +458,33 @@ FUNCTION hat_run {
             // 偏航目标通过 yawCmd 交给 rnt_control_step 加到速度航向上。
             LOCAL yawMaxNow IS yawMax.
             LOCAL yawRateNow IS yawRate.
-            IF result["valid"] {
-                IF result["crossRange"] > yawCrossTol {
-                    SET yawBias TO MAX(
-                        0 - yawMaxNow, yawBias + yawSign * yawRateNow
-                    ).
-                } ELSE IF result["crossRange"] < 0 - yawCrossTol {
-                    SET yawBias TO MIN(
-                        yawMaxNow, yawBias - yawSign * yawRateNow
-                    ).
-                }
+            LOCAL crossNowY IS result["crossRange"].
+            LOCAL crossRateY IS 0.
+            IF hasPrevCross {
+                LOCAL dtCross IS MAX(
+                    0.2, TIME:SECONDS - prevCrossTime
+                ).
+                SET crossRateY TO (crossNowY - prevCross) / dtCross.
             }
+            SET prevCross TO crossNowY.
+            SET prevCrossTime TO TIME:SECONDS.
+            SET hasPrevCross TO TRUE.
+            // v34：cross PD -> yaw 偏置，使用 crossRate 做提前制动；
+            // 航向仍是速度航向+yaw，不改为目标方位。
+            LOCAL yawTargetNow IS 0.
+            IF result["valid"] {
+                SET yawTargetNow TO yawSign * (
+                    yawGain * crossNowY + yawDamp * crossRateY
+                ).
+                SET yawTargetNow TO MAX(
+                    0 - yawMaxNow, MIN(yawMaxNow, yawTargetNow)
+                ).
+            }
+            LOCAL yawDelta IS yawTargetNow - yawBias.
+            SET yawDelta TO MAX(
+                0 - yawRateNow, MIN(yawRateNow, yawDelta)
+            ).
+            SET yawBias TO yawBias + yawDelta.
             LOCAL yawCmdNow IS yawBias.
             SET result["yawCmd"] TO yawCmdNow.
             SET result["disableRoll"] TO disableRoll.

@@ -19,6 +19,7 @@ GLOBAL RNT_ALPHA_BIAS IS 0.
 GLOBAL RNT_PREV_BANK IS 0.
 GLOBAL RNT_PREV_RANGE_ERR IS 0.
 GLOBAL RNT_HAS_PREV IS FALSE.
+GLOBAL RNT_JUMP_HOLD_COUNT IS 0.
 GLOBAL RNT_CYCLE IS 0.
 
 // 原生襟翼接管时捕获的原始状态：LIST of LEXICON(module/deploy/ignore*).
@@ -38,7 +39,7 @@ GLOBAL RNT_BUILD IS "".
 GLOBAL RNT_EAST IS V(0, 0, 0).
 GLOBAL RNT_EAST_TIME IS -100.
 GLOBAL RNT_LAST_BANK_CMD IS 60.
-SET RNT_BUILD TO "v19".
+SET RNT_BUILD TO "v52".
 
 FUNCTION rnt_defaults {
     RETURN LEXICON(
@@ -47,6 +48,15 @@ FUNCTION rnt_defaults {
         "predictBudget", 0.85,
         "refLookahead", 2,
         "predictGround", TRUE,
+        // 高空段可选：跨音速区细步长 + 预测跳变保持。entry/lowalt 默认关闭。
+        "fineTransonicStep", FALSE,
+        "fineStepAGLMin", 20000,
+        "fineStepAGLMax", 40000,
+        "fineStep", 1.0,
+        "predictionJumpLimit", 0,
+        "predictionJumpHoldMax", 1,
+        "predictionJumpAGLMin", 0,
+        "predictionJumpAGLMax", 999999,
         "handoverAGL", 600,
         "handoverMissMax", 200,
         "bankMin", 0,
@@ -76,6 +86,10 @@ FUNCTION rnt_defaults {
         // 先取 Mach<2.5、下限 40°，避免指令低于可实现 AoA。
         "lowMachAoaMach", 2.5,
         "lowMachAoaMin", 40,
+        // entry 全段小幅横向控制：只用小偏航，不动 bank 射程/alphaBias。
+        "lowMachLateralGain", -0.00015,
+        "lowMachLateralYawMax", 4,
+        "lowMachLateralDeadband", 1000,
         // 通用阶段交接门限：handoverSpeed=0 关闭；非零时在速度低于该值、
         // AGL 高于 handoverAGLMin 时结束 entry（v9 起速度交接不再要求下沉）。
         // 具体阶段交接由调用方决定；handoverKeepControl=TRUE 时交接时不释放控制。
@@ -158,6 +172,18 @@ FUNCTION rnt_settings {
         "predictBudget", rnt_param(params, defaults, "predictBudget"),
         "refLookahead", rnt_param(params, defaults, "refLookahead"),
         "predictGround", rnt_param(params, defaults, "predictGround"),
+        "fineTransonicStep", rnt_param(params, defaults, "fineTransonicStep"),
+        "fineStepAGLMin", rnt_param(params, defaults, "fineStepAGLMin"),
+        "fineStepAGLMax", rnt_param(params, defaults, "fineStepAGLMax"),
+        "fineStep", rnt_param(params, defaults, "fineStep"),
+        "predictionJumpLimit", rnt_param(params, defaults, "predictionJumpLimit"),
+        "predictionJumpHoldMax", rnt_param(params, defaults, "predictionJumpHoldMax"),
+        "predictionJumpAGLMin", rnt_param(
+            params, defaults, "predictionJumpAGLMin"
+        ),
+        "predictionJumpAGLMax", rnt_param(
+            params, defaults, "predictionJumpAGLMax"
+        ),
         "handoverAGL", rnt_param(params, defaults, "handoverAGL"),
         "handoverMissMax", rnt_param(params, defaults, "handoverMissMax"),
         "bankMin", rnt_param(params, defaults, "bankMin"),
@@ -178,6 +204,15 @@ FUNCTION rnt_settings {
         "alphaBiasSign", rnt_param(params, defaults, "alphaBiasSign"),
         "lowMachAoaMach", rnt_param(params, defaults, "lowMachAoaMach"),
         "lowMachAoaMin", rnt_param(params, defaults, "lowMachAoaMin"),
+        "lowMachLateralGain", rnt_param(
+            params, defaults, "lowMachLateralGain"
+        ),
+        "lowMachLateralYawMax", rnt_param(
+            params, defaults, "lowMachLateralYawMax"
+        ),
+        "lowMachLateralDeadband", rnt_param(
+            params, defaults, "lowMachLateralDeadband"
+        ),
         "handoverSpeed", rnt_param(params, defaults, "handoverSpeed"),
         "handoverAGLMin", rnt_param(params, defaults, "handoverAGLMin"),
         "handoverKeepControl", rnt_param(params, defaults, "handoverKeepControl"),
@@ -239,6 +274,7 @@ FUNCTION rnt_reset {
     SET RNT_PREV_BANK TO 0.
     SET RNT_PREV_RANGE_ERR TO 0.
     SET RNT_HAS_PREV TO FALSE.
+    SET RNT_JUMP_HOLD_COUNT TO 0.
     SET RNT_CYCLE TO 0.
 }
 
@@ -419,8 +455,25 @@ FUNCTION rnt_step {
         }
     }
 
+    // 高空段可选：预测 range 跳变时只冻结 bank/alphaBias 的 range 通道，
+    // 不冻结 yaw；valid 仍为 true，让横向修正继续工作。
+    LOCAL jumpHold IS FALSE.
+    IF (settings["predictionJumpLimit"] > 0) AND RNT_HAS_PREV
+        AND p0["ok"] AND attitudeOk
+        AND (shipState["agl"] >= settings["predictionJumpAGLMin"])
+        AND (shipState["agl"] <= settings["predictionJumpAGLMax"])
+        AND (ABS(rangeErr - RNT_PREV_RANGE_ERR)
+            > settings["predictionJumpLimit"])
+        AND (RNT_JUMP_HOLD_COUNT < settings["predictionJumpHoldMax"]) {
+        SET reason TO "prediction range hold".
+        SET RNT_JUMP_HOLD_COUNT TO RNT_JUMP_HOLD_COUNT + 1.
+        SET jumpHold TO TRUE.
+    } ELSE IF settings["predictionJumpLimit"] > 0 {
+        SET RNT_JUMP_HOLD_COUNT TO 0.
+    }
+
     // ---- Range: bank 幅度 ----
-    IF (p0["ok"]) AND attitudeOk {
+    IF (p0["ok"]) AND attitudeOk AND valid AND (NOT jumpHold) {
         LOCAL oldBank IS RNT_BANK_MAG.
         LOCAL newMag IS RNT_BANK_MAG.
         IF RNT_HAS_PREV {
@@ -464,13 +517,14 @@ FUNCTION rnt_step {
     // AoA↑→预测射程↑）；alphaBiasSign=-1：过冲抬 AoA（旧符号）。
     // v63 整段飞行中 +1 没有带来收敛，因此保留开关做同高度 A/B。
     IF settings["alphaBiasSign"] >= 0 {
-        IF attitudeOk AND (RNT_BANK_MAG >= settings["bankMax"] - 0.1)
+        IF valid AND attitudeOk AND (NOT jumpHold) AND (RNT_BANK_MAG >= settings["bankMax"] - 0.1)
             AND (rangeErr > settings["rangeTol"]) {
             SET RNT_ALPHA_BIAS TO MAX(
                 settings["alphaBiasMin"],
                 RNT_ALPHA_BIAS - settings["alphaBiasRate"]
             ).
-        } ELSE IF attitudeOk AND (RNT_BANK_MAG <= settings["bankMin"] + 0.1)
+        } ELSE IF valid AND attitudeOk AND (NOT jumpHold)
+            AND (RNT_BANK_MAG <= settings["bankMin"] + 0.1)
             AND (rangeErr < 0 - settings["rangeTol"]) {
             SET RNT_ALPHA_BIAS TO MIN(
                 settings["alphaBiasMax"],
@@ -478,13 +532,14 @@ FUNCTION rnt_step {
             ).
         }
     } ELSE {
-        IF attitudeOk AND (RNT_BANK_MAG >= settings["bankMax"] - 0.1)
+        IF valid AND attitudeOk AND (NOT jumpHold) AND (RNT_BANK_MAG >= settings["bankMax"] - 0.1)
             AND (rangeErr > settings["rangeTol"]) {
             SET RNT_ALPHA_BIAS TO MIN(
                 settings["alphaBiasMax"],
                 RNT_ALPHA_BIAS + settings["alphaBiasRate"]
             ).
-        } ELSE IF attitudeOk AND (RNT_BANK_MAG <= settings["bankMin"] + 0.1)
+        } ELSE IF valid AND attitudeOk AND (NOT jumpHold)
+            AND (RNT_BANK_MAG <= settings["bankMin"] + 0.1)
             AND (rangeErr < 0 - settings["rangeTol"]) {
             SET RNT_ALPHA_BIAS TO MAX(
                 settings["alphaBiasMin"],
@@ -1175,6 +1230,21 @@ FUNCTION rnt_run {
         IF TIME:SECONDS >= nextGuid {
             SET result TO rnt_step(settings, targetContext).
             SET guidanceCount TO guidanceCount + 1.
+            // v27：entry 全段使用小偏航做横向修正，幅度受限；不改变
+            // bank/alphaBias 的纵向控制逻辑。
+            LOCAL lowMachYawCmd IS 0.
+            IF result["valid"]
+                AND (ABS(result["crossRange"])
+                    > settings["lowMachLateralDeadband"]) {
+                SET lowMachYawCmd TO MAX(
+                    0 - settings["lowMachLateralYawMax"],
+                    MIN(
+                        settings["lowMachLateralYawMax"],
+                        settings["lowMachLateralGain"] * result["crossRange"]
+                    )
+                ).
+            }
+            SET result["yawCmd"] TO lowMachYawCmd.
             LOCAL waitGuid IS MAX(
                 settings["guidancePeriod"],
                 settings["guidanceDuty"] * result["predictSeconds"]
@@ -1239,6 +1309,7 @@ FUNCTION rnt_run {
                 + " rGo=" + ROUND(result["rangeToGo"], 0)
                 + " bs=" + result["bankSign"]
                 + " bCross=" + ROUND(result["bankCross"], 2)
+                + " lowYaw=" + ROUND(result["yawCmd"], 1)
                 + " pred=" + ROUND(result["predictSeconds"], 2)
                 + " n=" + result["predictions"]
                 + " skip=" + rnt_bool(result["budgetSkip"])

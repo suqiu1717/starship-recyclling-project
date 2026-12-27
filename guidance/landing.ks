@@ -641,6 +641,22 @@ FUNCTION lts_ignite {
     RETURN lts_any_ignited(engines).
 }
 
+// v41：预保持只 ACTIVE 引擎，不改油门目标、不锁油门。
+FUNCTION lts_ignite_only {
+    PARAMETER params.
+    PARAMETER engines.
+
+    FOR e IN engines {
+        IF NOT e:IGNITION { e:ACTIVATE(). }
+    }
+    LOCAL startTime IS TIME:SECONDS.
+    UNTIL lts_any_ignited(engines)
+        OR TIME:SECONDS >= startTime + params["ignitionTimeout"] {
+        WAIT 0.2.
+    }
+    RETURN lts_any_ignited(engines).
+}
+
 FUNCTION lts_flip {
     PARAMETER params.
     PARAMETER engines.
@@ -672,8 +688,8 @@ FUNCTION lts_flip {
         RETURN FALSE.
     }
 
-    // 最快翻转：不给时间表，每拍直接命令竖直方向；SteeringManager
-    // 用 flipMaxStoppingTime 允许的最快角速度转。
+    // v42：翻转改为平滑参考轨迹，避免直接命令竖直造成来回过冲/振荡。
+    // 参考角从 0 平滑走到 initialAngle，再保持竖直；轴仍固定为纯俯仰最短旋转轴。
     SET STEERINGMANAGER:MAXSTOPPINGTIME TO params["flipMaxStoppingTime"].
 
     LOCAL startTime IS TIME:SECONDS.
@@ -681,6 +697,7 @@ FUNCTION lts_flip {
     LOCAL nextDisplay IS TIME:SECONDS.
     LOCAL bottomHeight IS lts_bottom_height(-upAxis).
     LOCAL nextBounds IS TIME:SECONDS.
+    LOCAL flipSlew IS MAX(0.5, params["flipSlewTime"]).
 
     UNTIL flipDone {
         IF NOT lts_any_ignited(engines) {
@@ -701,9 +718,19 @@ FUNCTION lts_flip {
             SET angleNow TO VANG(thrustNow, upNow).
         }
 
-        // 直接命令竖直：从 refFacing 到 UP 的最小旋转，滚转沿用基准。
+        // 平滑翻转参考：0→1 的 smoothstep，目标角沿最短俯仰轴推进。
+        LOCAL slewFrac IS lts_clamp(elapsed / flipSlew, 0, 1).
+        LOCAL slewEased IS slewFrac * slewFrac * (3 - 2 * slewFrac).
+        LOCAL targetBurn IS upNow.
+        LOCAL flipAxisNow IS VCRS(refFacing, upNow).
+        IF (slewEased < 0.999) AND (flipAxisNow:MAG > 0.000001) {
+            SET targetBurn TO ANGLEAXIS(
+                initialAngle * slewEased,
+                flipAxisNow:NORMALIZED
+            ) * refFacing.
+        }
         SET LTS_STEER_TARGET TO lts_target_steering(
-            upNow, info["TiS"], params["targetRoll"],
+            targetBurn, info["TiS"], params["targetRoll"],
             info["refFacing"], info["refTop"]
         ).
 
@@ -740,13 +767,17 @@ FUNCTION lts_flip {
         IF TIME:SECONDS >= nextDisplay {
             LOCAL vHoriz IS VXCL(upNow, SHIP:VELOCITY:SURFACE).
             LOCAL rateDeg IS SHIP:ANGULARVEL:MAG * 180 / CONSTANT:PI.
-            PRINT "FLIP AGL=" + ROUND(heightNow, 1)
+            LOCAL flipLine IS "FLIP AGL=" + ROUND(heightNow, 1)
                 + " angle=" + ROUND(angleNow, 1)
+                + " ref=" + ROUND(initialAngle * (1 - slewEased), 1)
                 + " rate=" + ROUND(rateDeg, 1)
                 + " hvel=" + ROUND(vHoriz:MAG, 1)
                 + " cmd=" + ROUND(LTS_THROTTLE_TARGET, 2)
-                + " act=" + ROUND(SHIP:CONTROL:MAINTHROTTLE, 2)
+                + " rawT=" + ROUND(SHIP:CONTROL:MAINTHROTTLE, 2)
+                + " thr=" + ROUND(lts_actual_thrust(engines), 0)
                 + " lit=" + ROUND(lts_lit_count(engines), 0).
+            PRINT flipLine.
+            lts_log(params, flipLine).
             SET nextDisplay TO TIME:SECONDS + 0.5.
         }
         WAIT 0.
@@ -757,6 +788,31 @@ FUNCTION lts_flip {
 // ---------------------------------------------------------------------------
 // Simple vertical hold
 // ---------------------------------------------------------------------------
+
+// v39：预点火目标姿态。将机头从速度方向朝上旋转指定 AoA：
+// AoA=90 时目标机头位于速度法向的“上”方向；航向保持在速度航向。
+FUNCTION lts_preignition_target {
+    PARAMETER aoADeg.
+
+    LOCAL vNow IS SHIP:VELOCITY:SURFACE.
+    IF vNow:MAG < 1 { RETURN SHIP:FACING. }
+    LOCAL vHat IS vNow:NORMALIZED.
+    LOCAL upAxis IS UP:FOREVECTOR.
+    LOCAL upPerp IS upAxis - vHat * VDOT(upAxis, vHat).
+    IF upPerp:MAG < 0.000001 { RETURN SHIP:FACING. }
+    SET upPerp TO upPerp:NORMALIZED.
+
+    LOCAL aoaRad IS aoADeg * CONSTANT:PI / 180.
+    LOCAL targetFore IS vHat * COS(aoaRad) + upPerp * SIN(aoaRad).
+    IF targetFore:MAG < 0.000001 { RETURN SHIP:FACING. }
+    SET targetFore TO targetFore:NORMALIZED.
+
+    LOCAL topRef IS upAxis.
+    IF VANG(targetFore, topRef) < 5 {
+        SET topRef TO vHat.
+    }
+    RETURN LOOKDIRUP(targetFore, topRef).
+}
 
 FUNCTION lts_vertical_hold {
     PARAMETER params.
@@ -791,13 +847,34 @@ FUNCTION lts_vertical_hold {
     // 只用“刚好够用”的减速度会让下降过慢：HOLD 入口速度低、高度大时
     // decelRef 很小，vRef 从一开就贴着 touchdownSpeed，后半段磨很久。
     // 加一个下限，让速度保持到更接近地面再收敛。
-    LOCAL decelRef IS MAX(
-        params["holdDecelMin"],
-        (entrySpeed^2 - params["touchdownSpeed"]^2)
-            / (2 * MAX(0.1, entryHeight))
-    ).
-    IF decelRef > 0.9 * entryMaxDecel {
-        SET decelRef TO 0.9 * entryMaxDecel.
+    // v38：Flight16 landing burn 垂直参考：
+    //   h > HT: vRef = sqrt(VT^2 + 2*aRef*(h-HT))
+    //   h <= HT: 从 VT 线性收到 touchdownSpeed
+    // 同时用对应减速前馈，避免旧固定减速度剖面低空变慢。
+    LOCAL profileDecel IS params["landingRefDecel"].
+    IF profileDecel > 0.9 * entryMaxDecel {
+        SET profileDecel TO 0.9 * entryMaxDecel.
+    }
+    LOCAL profileHT IS MAX(1, params["landingRefHT"]).
+    LOCAL profileVT IS MAX(0, params["landingRefVT"]).
+    LOCAL profileVTouch IS MAX(0, params["touchdownSpeed"]).
+    // v50：Flight16 固定 aRef 剖面假设 HOLD 入口仍有约85 m/s；
+    // 本机翻转结束时可能只有约42 m/s。若仍用固定 aRef，HOLD 会把
+    // 油门压到最小值并向下降头追参考速度。这里按 HOLD 入口速度
+    // 自适应降低 aRef/profileVT，保证参考速度不从入口突然上跳。
+    IF entryHeight > profileHT {
+        IF entrySpeed < profileVT {
+            SET profileVT TO entrySpeed.
+            SET profileDecel TO 0.
+        } ELSE {
+            LOCAL anchorDecel IS MAX(0,
+                (entrySpeed^2 - profileVT^2)
+                    / (2 * (entryHeight - profileHT))
+            ).
+            IF anchorDecel < profileDecel {
+                SET profileDecel TO anchorDecel.
+            }
+        }
     }
 
     // 姿态从 HOLD 入口平滑到加速度指令。
@@ -887,10 +964,17 @@ FUNCTION lts_vertical_hold {
         LOCAL localGravity IS lts_surface_gravity().
         LOCAL shipMass IS MAX(0.001, SHIP:MASS).
 
-        LOCAL vRef IS SQRT(MAX(0,
-            params["touchdownSpeed"]^2
-                + 2 * decelRef * MAX(0, heightNow)
-        )).
+        LOCAL vRef IS 0.
+        IF heightNow > profileHT {
+            SET vRef TO SQRT(MAX(0,
+                profileVT^2
+                    + 2 * profileDecel * (heightNow - profileHT)
+            )).
+        } ELSE {
+            SET vRef TO profileVTouch
+                + (profileVT - profileVTouch)
+                    * heightNow / profileHT.
+        }
 
         // 水平位置误差（目标在旋转天体上，每拍刷新）。
         LOCAL posError IS VXCL(
@@ -922,10 +1006,12 @@ FUNCTION lts_vertical_hold {
         // 近地淡出减速前馈。vRef 剖面在地面附近已经收敛到 touchdownSpeed，
         // 此时正确的前馈是悬停推力（g），不是 decelRef+g。否则前馈多给的推力
         // 会把下降速度压到 0，表现为贴地悬停、然后被 cutoff 判成触地。
-        LOCAL flareFrac IS MAX(
-            0, MIN(1, heightNow / MAX(0.1, params["flareHeight"]))
-        ).
-        LOCAL decelFF IS decelRef * flareFrac.
+        LOCAL decelFF IS profileDecel.
+        IF heightNow <= profileHT {
+            SET decelFF TO MAX(0,
+                (profileVT - profileVTouch) / profileHT * vDown
+            ).
+        }
         LOCAL verticalAccel IS decelFF + localGravity.
         LOCAL maxAccelAvail IS thrustNow / shipMass.
         LOCAL lateralCap IS 0.
@@ -985,7 +1071,7 @@ FUNCTION lts_vertical_hold {
                 + " lat=" + ROUND(targetContext["geo"]:LAT, 5)
                 + " lng=" + ROUND(targetContext["geo"]:LNG, 5)
                 + " alt=" + ROUND(targetContext["altitude"], 1).
-            PRINT "HOLD H=" + ROUND(heightNow, 1)
+            LOCAL holdLine IS "HOLD H=" + ROUND(heightNow, 1)
                 + " miss=" + ROUND(miss, 1)
                 + " V/S=" + ROUND(SHIP:VERTICALSPEED, 1)
                 + " ref=" + ROUND(vRef, 1)
@@ -994,9 +1080,11 @@ FUNCTION lts_vertical_hold {
                 )
                 + " tilt=" + ROUND(tiltToCmd, 1)
                 + " cmd=" + ROUND(LTS_THROTTLE_TARGET, 2)
-                + " act=" + ROUND(SHIP:CONTROL:MAINTHROTTLE, 2)
+                + " rawT=" + ROUND(SHIP:CONTROL:MAINTHROTTLE, 2)
                 + " thr=" + ROUND(lts_actual_thrust(engines), 0)
                 + " lit=" + ROUND(lts_lit_count(engines), 0).
+            PRINT holdLine.
+            lts_log(params, holdLine).
             SET nextDisplay TO TIME:SECONDS + 0.5.
         }
         WAIT 0.
@@ -1179,6 +1267,10 @@ FUNCTION lts_landing {
     SET LTS_AB_SET TO FALSE.
     SET LTS_CD_SET TO FALSE.
     SET LTS_FLAP_ENTRIES TO LIST().
+    // v44：先清掉上一次运行可能遗留的 throttle/steering lock，
+    // 否则新的 LOCK THROTTLE 可能无法生效。
+    IF LTS_THROTTLE_LOCKED { UNLOCK THROTTLE. }
+    IF LTS_STEER_LOCKED { UNLOCK STEERING. }
     SET LTS_THROTTLE_TARGET TO 0.
     SET LTS_THROTTLE_UPDATE_TIME TO TIME:SECONDS.
     SET LTS_STEER_TARGET TO 0.
@@ -1216,9 +1308,41 @@ FUNCTION lts_landing {
         + " lat=" + targetResult["geo"]:LAT
         + " lng=" + targetResult["geo"]:LNG).
 
-    // Pre-ignition: hands off. No prediction hook and no control locks. The
-    // vessel is flown by the existing guidance/pilot until the trigger.
+    // v37：lowalt 在1.1 km释放后、landing在900 m点火前，预点火姿态保持。
+    // 仍不点火、不锁油门；只把当前姿态锁住，避免中间200 m无控制。
     LOCAL bottomHeight IS lts_bottom_height(-UP:FOREVECTOR).
+    LOCAL preHoldActive IS FALSE.
+    LOCAL preIgnited IS FALSE.
+    LOCAL preHoldEnabled IS TRUE.
+    IF params:HASKEY("preIgnitionHold") {
+        SET preHoldEnabled TO params["preIgnitionHold"].
+    }
+    IF preHoldEnabled AND (lts_bottom_agl(bottomHeight) > params["ignitionAGL"]) {
+        SAS OFF.
+        RCS ON.
+        lts_configure_steering(params).
+        SET LTS_STEER_TARGET TO lts_preignition_target(
+            params["preIgnitionAoA"]
+        ).
+        LOCK STEERING TO LTS_STEER_TARGET.
+        SET LTS_STEER_LOCKED TO TRUE.
+        SET preHoldActive TO TRUE.
+        // v41：预点火只激活引擎，不控油门、不锁油门。
+        IF params["preIgnitionStartEngine"] {
+            lts_shutdown_others(engineResult["engines"]).
+            IF lts_ignite_only(params, engineResult["engines"]) {
+                SET preIgnited TO TRUE.
+                PRINT "Landing: pre-ignition engine ignition confirmed (throttle untouched).".
+                lts_log(params, "pre-ignition engine ignition confirmed; throttle untouched").
+            } ELSE {
+                PRINT "Landing: pre-ignition engine start failed; will retry at trigger.".
+            }
+        }
+        PRINT "Landing: pre-ignition attitude hold active at AGL="
+            + ROUND(lts_bottom_agl(bottomHeight), 1).
+        lts_log(params, "pre-ignition attitude hold active; AGL="
+            + ROUND(lts_bottom_agl(bottomHeight), 1)).
+    }
     LOCAL nextBounds IS TIME:SECONDS.
     LOCAL nextDisplay IS TIME:SECONDS.
     UNTIL (lts_bottom_agl(bottomHeight) <= params["ignitionAGL"])
@@ -1227,12 +1351,21 @@ FUNCTION lts_landing {
             OR (SHIP:STATUS = "SUB_ORBITAL")) {
         IF TIME:SECONDS >= nextBounds {
             SET bottomHeight TO lts_bottom_height(-UP:FOREVECTOR).
+            // v51：预点火只锁定接管瞬间的 AoA90 目标，不再每个周期
+            // 跟随 FPA 重算；否则无推力时 FPA 变陡会让机头持续下压。
             SET nextBounds TO TIME:SECONDS
                 + params["boundsUpdatePeriod"].
         }
         IF TIME:SECONDS >= nextDisplay {
+            LOCAL aoaNow IS 0.
+            IF SHIP:VELOCITY:SURFACE:MAG > 1 {
+                SET aoaNow TO VANG(
+                    SHIP:FACING:FOREVECTOR, SHIP:VELOCITY:SURFACE
+                ).
+            }
             PRINT "Armed: AGL=" + ROUND(lts_bottom_agl(bottomHeight), 1)
-                + "  V/S=" + ROUND(SHIP:VERTICALSPEED, 1).
+                + "  V/S=" + ROUND(SHIP:VERTICALSPEED, 1)
+                + "  AoA=" + ROUND(aoaNow, 1).
             SET nextDisplay TO TIME:SECONDS + 1.
         }
         WAIT 0.
@@ -1241,12 +1374,25 @@ FUNCTION lts_landing {
     LOCAL engines IS engineResult["engines"].
     LOCAL info IS lts_engine_info(engines).
     IF NOT info["ok"] {
+        IF preHoldActive AND LTS_STEER_LOCKED {
+            UNLOCK STEERING.
+            SET LTS_STEER_LOCKED TO FALSE.
+        }
         PRINT "Landing: engine info failed: " + info["reason"].
         RETURN FALSE.
     }
     IF NOT lts_print_budget(params, info) {
+        IF preHoldActive AND LTS_STEER_LOCKED {
+            UNLOCK STEERING.
+            SET LTS_STEER_LOCKED TO FALSE.
+        }
         PRINT "Landing: feasibility gate refused ignition.".
         RETURN FALSE.
+    }
+
+    IF preHoldActive AND LTS_STEER_LOCKED {
+        UNLOCK STEERING.
+        SET LTS_STEER_LOCKED TO FALSE.
     }
 
     PRINT "Landing: trigger at "
@@ -1255,19 +1401,44 @@ FUNCTION lts_landing {
         + ROUND(lts_bottom_agl(bottomHeight), 1)).
 
     // 接管：点火时先保持腹部姿态；第一台点亮后立即开始翻转。
+    IF LTS_THROTTLE_LOCKED {
+        UNLOCK THROTTLE.
+        SET LTS_THROTTLE_LOCKED TO FALSE.
+    }
     SAS OFF.
     RCS ON.
     lts_configure_steering(params).
     SET LTS_STEER_TARGET TO SHIP:FACING.
     lts_set_throttle_now(params["flipThrottleStart"]).
     lts_lock_controls().
-    lts_shutdown_others(engines).
-
-    IF NOT lts_ignite(params, engines) {
-        RETURN lts_abort(params, engines, "engine ignition failed").
+    IF preIgnited {
+        // v44：预点火是在0油门下只点火；进入翻转后确认是否真的产生推力。
+        // 某些引擎在0油门点火后不会响应后续 throttle，必要时在此按当前
+        // throttle 重新点火，保证翻转期间油门非零。
+        WAIT 0.3.
+        IF lts_actual_thrust(engines) < 1 {
+            PRINT "Landing: pre-ignition engines produced no thrust; re-igniting with throttle.".
+            lts_log(params, "pre-ignition engines no thrust; re-ignite with throttle").
+            FOR e IN engines {
+                IF e:IGNITION { e:SHUTDOWN(). }
+            }
+            WAIT 0.2.
+            IF NOT lts_ignite(params, engines) {
+                RETURN lts_abort(params, engines, "re-ignition failed").
+            }
+            lts_log(params, "pre-ignition engines re-ignited with throttle").
+        } ELSE {
+            PRINT "Landing: pre-ignition engine already lit; starting powered flip.".
+            lts_log(params, "pre-ignition engine already lit").
+        }
+    } ELSE {
+        lts_shutdown_others(engines).
+        IF NOT lts_ignite(params, engines) {
+            RETURN lts_abort(params, engines, "engine ignition failed").
+        }
+        lts_log(params, "first engine ignition confirmed").
+        PRINT "Landing: first engine lit; starting powered flip.".
     }
-    lts_log(params, "first engine ignition confirmed").
-    PRINT "Landing: first engine lit; starting powered flip.".
 
     // Ignition is confirmed: C/D to 78 deg. A/B are locked at 78 deg when
     // the flip hands over to HOLD (angle <= flipDoneAngle).
