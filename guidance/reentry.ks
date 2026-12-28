@@ -33,13 +33,15 @@ GLOBAL RNT_LAST_CTL_TIME IS 0.
 GLOBAL RNT_LAST_CONTROL IS LEXICON().
 GLOBAL RNT_STEER_TARGET IS V(0, 0, 0).
 GLOBAL RNT_STEER_LOCKED IS FALSE.
+GLOBAL RNT_PREENTRY_LOCKED IS FALSE.
+GLOBAL RNT_PREENTRY_VECTOR IS 0.
 
 // 构建标记：用来确认运行时加载的是当前文件（RUNONCEPATH 可能缓存旧版）。
 GLOBAL RNT_BUILD IS "".
 GLOBAL RNT_EAST IS V(0, 0, 0).
 GLOBAL RNT_EAST_TIME IS -100.
 GLOBAL RNT_LAST_BANK_CMD IS 60.
-SET RNT_BUILD TO "v58".
+SET RNT_BUILD TO "v60".
 
 FUNCTION rnt_defaults {
     RETURN LEXICON(
@@ -117,6 +119,8 @@ FUNCTION rnt_defaults {
         "armAGLMin", 700,
         // entry 从该 AGL 以下才开始响应；高于它时只等待，不初始化控制。
         "entryStartAGL", 100000,
+        // 150 km 到 entryStartAGL 之间先以速度正向姿态滑行；不启用 entry 预测。
+        "preEntryAlignAGL", 150000,
         "aoaMin", 0,
         "aoaMax", 80,
         // 以下为旧直接 PID 版的控制键，已停用；仅为旧探针兼容保留。
@@ -233,6 +237,7 @@ FUNCTION rnt_settings {
         "armDelay", rnt_param(params, defaults, "armDelay"),
         "armAGLMin", rnt_param(params, defaults, "armAGLMin"),
         "entryStartAGL", rnt_param(params, defaults, "entryStartAGL"),
+        "preEntryAlignAGL", rnt_param(params, defaults, "preEntryAlignAGL"),
         "aoaMin", rnt_param(params, defaults, "aoaMin"),
         "aoaMax", rnt_param(params, defaults, "aoaMax"),
         "bankErrMax", rnt_param(params, defaults, "bankErrMax"),
@@ -871,10 +876,49 @@ FUNCTION rnt_native_flaps_release {
 // 当前 AoA < steerBankAoaMin(80°) 时 targetRoll=0、yaw 不偏转；>=80° 才控 bank。
 // ---------------------------------------------------------------------------
 
+// v60：150 km 到 entryStartAGL 之间，机头指向速度正向（地面相对速度）。
+// 该阶段不做 FAR entry 预测，也不初始化 entry 舵面控制。
+FUNCTION rnt_preentry_target {
+    LOCAL vSurface IS SHIP:VELOCITY:SURFACE.
+    IF vSurface:MAG < 1 { RETURN SHIP:FACING. }
+    LOCAL vDir IS vSurface:NORMALIZED.
+    LOCAL topRef IS VXCL(vDir, UP:FOREVECTOR).
+    IF topRef:MAG < 0.000001 {
+        SET topRef TO VXCL(vDir, NORTH:FOREVECTOR).
+    }
+    IF topRef:MAG < 0.000001 {
+        SET topRef TO VXCL(vDir, SHIP:FACING:TOPVECTOR).
+    }
+    RETURN LOOKDIRUP(vDir, topRef:NORMALIZED).
+}
+
+FUNCTION rnt_preentry_start {
+    SAS OFF.
+    RCS ON.
+    SET RNT_PREENTRY_VECTOR TO rnt_preentry_target().
+    LOCK STEERING TO RNT_PREENTRY_VECTOR.
+    SET RNT_PREENTRY_LOCKED TO TRUE.
+}
+
+FUNCTION rnt_preentry_update {
+    IF RNT_PREENTRY_LOCKED {
+        SET RNT_PREENTRY_VECTOR TO rnt_preentry_target().
+    }
+}
+
+FUNCTION rnt_preentry_stop {
+    IF RNT_PREENTRY_LOCKED {
+        UNLOCK STEERING.
+        SET RNT_PREENTRY_LOCKED TO FALSE.
+    }
+}
+
 FUNCTION rnt_control_init {
     PARAMETER params.
 
     LOCAL settings IS rnt_settings(params).
+    // 重入 init 时先解除 preentry 和旧 steering lock。
+    rnt_preentry_stop().
     // 重入 init 时先解除旧 lock，再清内部状态。
     IF RNT_STEER_LOCKED {
         UNLOCK STEERING.
@@ -1150,8 +1194,40 @@ FUNCTION rnt_run {
         RETURN rnt_run_fail(cap["reason"]).
     }
 
-    // 高于 entryStartAGL 时 entry 不应答、不初始化控制；只等待下降到门限内。
+    // v60：150 km 到 entryStartAGL 之间，先以速度正向姿态滑行。
+    // entry 本体仍按 entryStartAGL（默认100 km）才开始预测和控制。
     IF settings["entryStartAGL"] > 0 {
+        LOCAL preState IS pr_ship_state(settings).
+        LOCAL preAlignAgl IS settings["preEntryAlignAGL"].
+        IF preAlignAgl > settings["entryStartAGL"] {
+            IF preState["agl"] > preAlignAgl {
+                rnt_log(
+                    params,
+                    "entry waiting for pre-align AGL<" + preAlignAgl
+                    + " current=" + ROUND(preState["agl"], 1)
+                ).
+                WAIT UNTIL pr_ship_state(settings)["agl"] <= preAlignAgl.
+            }
+            IF pr_ship_state(settings)["agl"] >= settings["entryStartAGL"] {
+                rnt_preentry_start().
+                rnt_log(
+                    params,
+                    "entry pre-align prograde start AGL="
+                    + ROUND(pr_ship_state(settings)["agl"], 1)
+                ).
+                UNTIL pr_ship_state(settings)["agl"]
+                    < settings["entryStartAGL"] {
+                    rnt_preentry_update().
+                    WAIT 0.5.
+                }
+                rnt_preentry_stop().
+                rnt_log(
+                    params,
+                    "entry pre-align prograde done AGL="
+                    + ROUND(pr_ship_state(settings)["agl"], 1)
+                ).
+            }
+        }
         LOCAL waitState IS pr_ship_state(settings).
         IF waitState["agl"] >= settings["entryStartAGL"] {
             rnt_log(

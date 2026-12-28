@@ -11,7 +11,7 @@
 // 名字前缀 hat_ / HAT_，日志行用 HAT，避开 reentry 的 rnt_ 和 landing 的 lts_。
 
 GLOBAL HAT_BUILD IS "".
-SET HAT_BUILD TO "v58".
+SET HAT_BUILD TO "v60".
 
 FUNCTION hat_defaults {
     RETURN LEXICON(
